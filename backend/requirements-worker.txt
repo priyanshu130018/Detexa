@@ -1,6 +1,13 @@
 # ── Event Streaming & Broker Client ──────────────────────────────────────────
 kafka-python==2.0.2
 
+# ── Cache & Real-Time Feature Store ──────────────────────────────────────────
+redis==5.0.4
+
+# Shared realtime broadcaster imports FastAPI WebSocket types.
+fastapi==0.111.0
+httpx==0.27.0
+
 # ── Relational Database Sink ─────────────────────────────────────────────────
 sqlalchemy==2.0.30
 psycopg2-binary==2.9.9
@@ -18,6 +25,7 @@ joblib==1.4.2
 # ── Real-Time ML Inference (XGBoost Streaming Scoring) ──────────────────────
 scikit-learn==1.7.2
 xgboost==2.0.3
+shap==0.45.1
 
 # ── Logging & Utilities ──────────────────────────────────────────────────────
 python-dotenv==1.0.1
