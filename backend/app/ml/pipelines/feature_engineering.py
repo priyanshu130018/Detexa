@@ -1,33 +1,25 @@
 """
 app/ml/pipelines/feature_engineering.py
 ─────────────────────────────────────────────────────────────────────────────
-Feature engineering transformers for Indian Banking Fraud and Behavior Anomaly models.
+Feature engineering transformers for IEEE-CIS Fraud Detection and Behavior Anomaly models.
 """
 
-from typing import List, Optional
+from typing import List
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import StandardScaler
 
-from app.ml.pipelines.data_preprocessor import (
-    CATEGORICAL_BANKING_FEATURES,
-    DEFAULT_FEATURE_VALUES,
-    NUMERIC_BANKING_FEATURES,
-    BankingDataPreprocessor,
-)
+from app.ml.pipelines.data_preprocessor import IeeeCisDataPreprocessor
 
 
-class BankingFeatureEngineer(BankingDataPreprocessor):
-    """
-    Transforms raw Indian banking transaction records into full numeric & one-hot encoded
-    vectors for training and real-time inference.
-    """
+class IeeeCisFeatureEngineer(IeeeCisDataPreprocessor):
+    """Transforms IEEE-CIS transaction + identity records into model-ready matrices."""
     pass
 
 
-# Backward compatibility alias
-CreditFeatureEngineer = BankingFeatureEngineer
+# Backward-compatible backend alias
+BankingFeatureEngineer = IeeeCisFeatureEngineer
 
 
 # ── Behavior Features ────────────────────────────────────────────────────────
@@ -46,7 +38,7 @@ BEHAVIOR_FEATURES = [
 class BehaviorFeatureEngineer(BaseEstimator, TransformerMixin):
     """
     Normalizes numerical signals and constructs composite risk indicators
-    for the Isolation Forest anomaly detector.
+    for the session Isolation Forest anomaly detector.
     """
 
     def __init__(self):

@@ -44,8 +44,20 @@ class UnifiedFeatureVector:
         """Returns ordered dictionary of canonical features."""
         return {col: float(self.values.get(col, FEATURE_DEFAULT_MAP[col])) for col in CANONICAL_FEATURE_NAMES}
 
-    def to_dataframe(self) -> pd.DataFrame:
-        """Returns single-row DataFrame strictly adhering to canonical feature ordering."""
+    def to_merged_dict(self) -> Dict[str, Any]:
+        """Returns merged dictionary containing canonical numerical features, IEEE-CIS fields, and context."""
+        res: Dict[str, Any] = dict(self.raw_context)
+        for col in CANONICAL_FEATURE_NAMES:
+            res[col] = float(self.values.get(col, FEATURE_DEFAULT_MAP[col]))
+        for extra_k in ("TransactionAmt", "amt_cents"):
+            if extra_k in self.values:
+                res[extra_k] = float(self.values[extra_k])
+        return res
+
+    def to_dataframe(self, include_context: bool = True) -> pd.DataFrame:
+        """Returns single-row DataFrame strictly adhering to canonical feature ordering and context."""
+        if include_context:
+            return pd.DataFrame([self.to_merged_dict()])
         row_dict = {col: [float(self.values.get(col, FEATURE_DEFAULT_MAP[col]))] for col in CANONICAL_FEATURE_NAMES}
         return pd.DataFrame(row_dict, columns=CANONICAL_FEATURE_NAMES)
 

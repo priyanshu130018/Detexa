@@ -80,10 +80,10 @@ class BankingTrainingPipeline:
 
     def build_pipeline(self, scale_pos_weight: float = 10.0) -> Pipeline:
         """
-        Constructs a Scikit-Learn Pipeline combining the robust banking preprocessor
+        Constructs a Scikit-Learn Pipeline combining the shared IEEE-CIS preprocessor
         and an optimized XGBoost Classifier.
         """
-        preprocessor = BankingDataPreprocessor(scaler_type="robust")
+        preprocessor = BankingDataPreprocessor()
 
         xgb_clf = xgb.XGBClassifier(
             n_estimators=250,

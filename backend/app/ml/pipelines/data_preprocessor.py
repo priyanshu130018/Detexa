@@ -1,75 +1,54 @@
 """
 app/ml/pipelines/data_preprocessor.py
 ─────────────────────────────────────────────────────────────────────────────
-Reusable and robust data preprocessing & feature transformation pipeline
-designed for the Indian Banking Transaction Fraud dataset.
+Single authoritative IEEE-CIS Fraud Detection data loading, chronological
+splitting, causal card velocity engineering, and leakage-free preprocessing.
+
+Replaces the legacy synthetic indian_banking_transactions.csv / PaySim /
+creditcard paths with Kaggle IEEE-CIS (train_transaction.csv + train_identity.csv
+left-joined on TransactionID).
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
+import math
+from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.compose import ColumnTransformer
-from sklearn.model_selection import StratifiedKFold, train_test_split
-from sklearn.preprocessing import OneHotEncoder, RobustScaler, StandardScaler
+from sklearn.model_selection import StratifiedKFold
 
-NUMERIC_BANKING_FEATURES = [
-    "transaction_amount",
-    "log_transaction_amount",
-    "transaction_amount_sq",
-    "account_balance",
-    "log_account_balance",
-    "amount_to_balance_ratio",
-    "credit_score",
-    "has_loan",
-    "emi_amount",
-    "log_emi_amount",
-    "emi_to_balance_ratio",
-    "amount_to_emi_ratio",
-    "transaction_hour",
-    "hour_sin",
-    "hour_cos",
-    "is_night_txn",
-    "cust_txn_count_prior",
-    "cust_avg_amount_prior",
-    "cust_amount_diff_from_avg",
-    "cust_amount_ratio_to_avg",
-    "cust_time_since_last_txn_hours",
-    "cust_channel_change",
-    "cust_type_change",
-]
+from app.features.shared_features import (
+    CAUSAL_VELOCITY_COLUMNS,
+    COLD_START_AVG_AMOUNT,
+    COLD_START_COUNT,
+    COLD_START_TIME_SINCE_LAST_HOURS,
+    EXCLUDED_COLUMNS,
+    HIGH_CARDINALITY_COLUMNS,
+    IEEE_CATEGORICAL_COLUMNS,
+    RAW_IEEE_ADDR_COLUMNS,
+    RAW_IEEE_C_COLUMNS,
+    RAW_IEEE_CARD_COLUMNS,
+    RAW_IEEE_D_COLUMNS,
+    RAW_IEEE_DEVICE_COLUMNS,
+    RAW_IEEE_EMAIL_COLUMNS,
+    RAW_IEEE_M_COLUMNS,
+    RAW_IEEE_V_COLUMNS,
+    REQUIRED_IEEE_FEATURE_COLUMNS,
+    compute_causal_card_velocity_df,
+    normalize_runtime_features_df,
+)
 
-CATEGORICAL_BANKING_FEATURES = [
-    "account_type",
-    "transaction_type",
-    "transaction_direction",
-    "merchant_category",
-    "state",
-    "loan_type",
-    "channel",
-    "kyc_status",
-    "transaction_status",
-]
+# Reference origin for translating IEEE-CIS relative TransactionDT seconds into calendar timestamps
+IEEE_CIS_REFERENCE_UTC = datetime(2017, 12, 1, 0, 0, 0, tzinfo=timezone.utc)
 
-DEFAULT_FEATURE_VALUES = {
-    "transaction_amount": 0.0,
-    "account_balance": 50000.0,
-    "credit_score": 650.0,
-    "has_loan": 0.0,
-    "emi_amount": 0.0,
-    "transaction_hour": 12.0,
-    "account_type": "Savings",
-    "transaction_type": "UPI",
-    "transaction_direction": "Debit",
-    "merchant_category": "Retail",
-    "state": "Maharashtra",
-    "loan_type": "None",
-    "channel": "Mobile_App",
-    "kyc_status": "Verified",
-    "transaction_status": "Success",
-}
+# Backward-compatible re-export from single shared module
+compute_causal_card_velocity = compute_causal_card_velocity_df
 
 
 @dataclass
@@ -82,204 +61,383 @@ class DatasetSplits:
     y_test: pd.Series
 
 
-class DatasetLoader:
-    """Utility to load and validate the Indian banking dataset."""
+def format_dt_range(dt_min: float, dt_max: float) -> Dict[str, Any]:
+    """Summarize IEEE-CIS TransactionDT bounds as seconds, relative days, and calendar UTC strings."""
+    start_dt = IEEE_CIS_REFERENCE_UTC + timedelta(seconds=float(dt_min))
+    end_dt = IEEE_CIS_REFERENCE_UTC + timedelta(seconds=float(dt_max))
+    return {
+        "dt_min_seconds": float(dt_min),
+        "dt_max_seconds": float(dt_max),
+        "relative_day_start": round(float(dt_min) / 86400.0, 4),
+        "relative_day_end": round(float(dt_max) / 86400.0, 4),
+        "span_days": round((float(dt_max) - float(dt_min)) / 86400.0, 4),
+        "reference_utc_start": start_dt.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "reference_utc_end": end_dt.strftime("%Y-%m-%d %H:%M:%S UTC"),
+    }
 
-    @staticmethod
-    def load_dataset(csv_path: Union[str, Path]) -> pd.DataFrame:
-        p = Path(csv_path)
-        if not p.exists():
-            raise FileNotFoundError(f"Indian banking dataset not found at: {p}")
-        df = pd.read_csv(p)
-        return df
+
+def _read_csv_downcast(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, low_memory=False)
+    keep_exact = {"TransactionID", "TransactionDT", "TransactionAmt", "isFraud"}
+    for col in df.columns:
+        if col not in keep_exact and df[col].dtype == np.float64:
+            df[col] = df[col].astype(np.float32)
+    if "isFraud" in df.columns:
+        df["isFraud"] = df["isFraud"].astype(np.int8)
+    return df
 
 
-class BankingDataPreprocessor(BaseEstimator, TransformerMixin):
+class IeeeCisDatasetLoader:
+    """Authoritative loader for IEEE-CIS (train_transaction.csv + train_identity.csv)."""
+
+    REQUIRED_FILES = ("train_transaction.csv", "train_identity.csv")
+
+    @classmethod
+    def locate_files(cls, data_dir: Optional[Union[str, Path]] = None) -> Tuple[Path, Path]:
+        backend_root = Path(__file__).resolve().parents[3]
+        repo_root = backend_root.parent
+        candidates: List[Path] = []
+        if data_dir is not None:
+            candidates.append(Path(data_dir))
+        candidates.extend([
+            backend_root / "data" / "raw",
+            repo_root / "backend" / "data" / "raw",
+            repo_root / "data" / "raw",
+            Path("backend/data/raw"),
+            Path("data/raw"),
+        ])
+        for base in candidates:
+            if base.is_dir():
+                tx = base / "train_transaction.csv"
+                ident = base / "train_identity.csv"
+                if tx.is_file() and ident.is_file():
+                    return tx, ident
+        raise FileNotFoundError(
+            f"IEEE-CIS files {cls.REQUIRED_FILES} not found in candidate dirs: {[str(c) for c in candidates]}"
+        )
+
+    @classmethod
+    def load_dataset(cls, data_dir: Optional[Union[str, Path]] = None) -> pd.DataFrame:
+        tx_path, id_path = cls.locate_files(data_dir)
+        tx_df = _read_csv_downcast(tx_path)
+        id_df = _read_csv_downcast(id_path)
+
+        if not tx_df["TransactionID"].is_unique:
+            raise ValueError("TransactionID must be unique in train_transaction.csv")
+        if not id_df["TransactionID"].is_unique:
+            raise ValueError("TransactionID must be unique in train_identity.csv")
+
+        keep_id_cols = ["TransactionID"] + [c for c in ("DeviceType", "DeviceInfo") if c in id_df.columns]
+        id_sub = id_df[keep_id_cols]
+
+        merged = tx_df.merge(id_sub, on="TransactionID", how="left", validate="one_to_one")
+        n_tx = len(tx_df)
+        del tx_df, id_df, id_sub
+
+        dt_arr = merged["TransactionDT"].to_numpy()
+        id_arr = merged["TransactionID"].to_numpy()
+        already_sorted = bool(
+            np.all(dt_arr[:-1] <= dt_arr[1:])
+            and np.all((dt_arr[:-1] < dt_arr[1:]) | (id_arr[:-1] <= id_arr[1:]))
+        )
+        if not already_sorted:
+            order = np.lexsort((id_arr, dt_arr))
+            merged = merged.iloc[order].reset_index(drop=True)
+
+        assert len(merged) == n_tx, "Left join altered transaction row count"
+        return merged
+
+
+def split_by_transaction_dt(
+    df: pd.DataFrame,
+    train_frac: float = 0.70,
+    val_frac: float = 0.15,
+    split_metadata_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     """
-    Robust feature engineering and scaling pipeline for Indian Banking Transaction Fraud Detection.
-    
-    Transforms raw inputs (transaction_amount, account_balance, credit_score, categoricals, etc.) by:
-    1. Extracting log and ratio features (amount/balance, amount/EMI, EMI/balance).
-    2. Extracting cyclical time features (hour_sin, hour_cos, is_night_txn).
-    3. Constructing leakage-free customer velocity & historical behavior features.
-    4. Scaling numerical features with RobustScaler or StandardScaler.
-    5. One-hot encoding categorical variables (handling unseen categories safely).
+    Time-based chronological split by TransactionDT (70% Train / 15% Val / 15% Test),
+    plus 50/50 chronological Val split into val_early (early stopping) and val_late (threshold tuning).
+    Enforces strict non-overlapping TransactionDT boundaries (no same-second leakage).
+    """
+    dt = df["TransactionDT"].to_numpy(dtype=np.float64)
+    n = len(df)
+    if split_metadata_path is None:
+        repo_root = Path(__file__).resolve().parents[4]
+        candidate = repo_root / "artifacts" / "ieee_cis_v1" / "split_metadata.json"
+        if candidate.is_file():
+            split_metadata_path = candidate
+
+    if split_metadata_path is not None and split_metadata_path.is_file():
+        with open(split_metadata_path, "r", encoding="utf-8") as f:
+            sp = json.load(f)
+        val_min_dt = float(sp["splits"]["validation"]["dt_min"])
+        test_min_dt = float(sp["splits"]["test"]["dt_min"])
+        train_idx = np.flatnonzero(dt < val_min_dt)
+        val_idx = np.flatnonzero((dt >= val_min_dt) & (dt < test_min_dt))
+        test_idx = np.flatnonzero(dt >= test_min_dt)
+        if len(train_idx) == 0 or len(val_idx) == 0 or len(test_idx) == 0:
+            raise ValueError("Verified split_metadata.json boundaries produced empty split.")
+    else:
+        raw_cut1 = dt[int(n * train_frac)]
+        raw_cut2 = dt[int(n * (train_frac + val_frac))]
+        train_idx = np.flatnonzero(dt < raw_cut1)
+        val_idx = np.flatnonzero((dt >= raw_cut1) & (dt < raw_cut2))
+        test_idx = np.flatnonzero(dt >= raw_cut2)
+
+    assert float(dt[train_idx].max()) < float(dt[val_idx].min()), "Same-second overlap between train and val!"
+    assert float(dt[val_idx].max()) < float(dt[test_idx].min()), "Same-second overlap between val and test!"
+
+    val_dts = dt[val_idx]
+    val_cut_dt = float(val_dts[len(val_dts) // 2])
+    val_early_idx = val_idx[val_dts < val_cut_dt]
+    val_late_idx = val_idx[val_dts >= val_cut_dt]
+    assert len(val_early_idx) > 0 and len(val_late_idx) > 0
+    assert float(dt[val_early_idx].max()) < float(dt[val_late_idx].min())
+
+    return {
+        "train_idx": train_idx,
+        "val_idx": val_idx,
+        "val_early_idx": val_early_idx,
+        "val_late_idx": val_late_idx,
+        "test_idx": test_idx,
+    }
+
+
+class IeeeCisDataPreprocessor(BaseEstimator, TransformerMixin):
+    """
+    Leakage-free IEEE-CIS feature preprocessor fitted strictly on Train:
+    - Retains TransactionAmt, ProductCD, card1-6, addr1-2, P/R_emaildomain,
+      C1-C14, D1-D15, M1-M9, V1-V339, DeviceType, DeviceInfo, plus causal velocity.
+    - Fits train-only frequency encodings (*_freq) and K-fold OOF smoothed target encodings (*_te).
+    - Fits train-only ordinal vocabularies for categorical columns (unknown -> -1.0, NaN preserved).
+    - Handles single-row / sparse runtime dicts gracefully without crashing.
     """
 
     def __init__(
         self,
-        scaler_type: str = "robust",
-        include_time_features: bool = True,
-        include_velocity: bool = True,
+        high_card_cols: Tuple[str, ...] = HIGH_CARDINALITY_COLUMNS,
+        target_smoothing: float = 20.0,
+        n_oof_folds: int = 5,
+        random_state: int = 42,
     ):
-        self.scaler_type = scaler_type
-        self.include_time_features = include_time_features
-        self.include_velocity = include_velocity
-        self._scaler = RobustScaler() if scaler_type == "robust" else StandardScaler()
-        self._ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
-        self._feature_names_cache: List[str] = []
-        self._is_fitted = False
+        self.high_card_cols = tuple(high_card_cols)
+        self.target_smoothing = float(target_smoothing)
+        self.n_oof_folds = int(n_oof_folds)
+        self.random_state = int(random_state)
 
-    def fit(self, X: Union[pd.DataFrame, dict, list], y: Optional[pd.Series] = None):
+        self.feature_names_: List[str] = []
+        self.categorical_maps_: Dict[str, Dict[str, int]] = {}
+        self.freq_maps_: Dict[str, Dict[str, float]] = {}
+        self.target_maps_: Dict[str, Dict[str, float]] = {}
+        self.global_prior_: float = 0.035
+        self._train_oof_te_: Optional[Dict[str, np.ndarray]] = None
+        self._train_row_count_: int = 0
+        self._is_fitted: bool = False
+
+    def fit(self, X: Union[pd.DataFrame, dict, list], y: Optional[Union[pd.Series, np.ndarray]] = None):
         X_df = self._ensure_dataframe(X)
-        df_feat = self._engineer_features(X_df.copy())
-        
-        # Fit scaler on numeric features
-        self._scaler.fit(df_feat[NUMERIC_BANKING_FEATURES])
-        
-        # Fit OHE on categorical features
-        self._ohe.fit(df_feat[CATEGORICAL_BANKING_FEATURES].astype(str))
-        
-        ohe_names = self._ohe.get_feature_names_out(CATEGORICAL_BANKING_FEATURES).tolist()
-        self._feature_names_cache = NUMERIC_BANKING_FEATURES + ohe_names
+        n_train = len(X_df)
+        self._train_row_count_ = n_train
+
+        y_arr: Optional[np.ndarray] = None
+        if y is not None:
+            y_arr = np.asarray(y, dtype=np.float64)
+            self.global_prior_ = float(np.mean(y_arr)) if len(y_arr) > 0 else 0.035
+
+        # 1. Fit frequency & target-safe OOF smoothed target encodings strictly on Train
+        self.freq_maps_ = {}
+        self.target_maps_ = {}
+        self._train_oof_te_ = {}
+
+        for col in self.high_card_cols:
+            if col not in X_df.columns or X_df[col].isna().all():
+                continue
+            s = X_df[col]
+            non_null_mask = ~s.isna().to_numpy()
+            s_str = s.astype("string")
+
+            # Frequency encoding
+            vc = s_str.iloc[non_null_mask].value_counts()
+            self.freq_maps_[col] = {str(k): float(v / max(n_train, 1)) for k, v in vc.items()}
+
+            # Smoothed target encoding (full train map for val/test + K-fold OOF for train)
+            if y_arr is not None and len(y_arr) == n_train:
+                m = self.target_smoothing
+                prior = self.global_prior_
+
+                tmp = pd.DataFrame({"k": s_str.iloc[non_null_mask].to_numpy(), "y": y_arr[non_null_mask]})
+                agg = tmp.groupby("k", sort=False)["y"].agg(["sum", "count"])
+                te_full = (agg["sum"] + m * prior) / (agg["count"] + m)
+                self.target_maps_[col] = {str(k): float(v) for k, v in te_full.items()}
+
+                oof = np.full(n_train, np.nan, dtype=np.float32)
+                if n_train >= self.n_oof_folds and len(np.unique(y_arr)) == 2:
+                    skf = StratifiedKFold(n_splits=self.n_oof_folds, shuffle=True, random_state=self.random_state)
+                    for tr_f, va_f in skf.split(np.zeros(n_train), y_arr.astype(int)):
+                        tr_nn = tr_f[~s.iloc[tr_f].isna().to_numpy()]
+                        va_nn = va_f[~s.iloc[va_f].isna().to_numpy()]
+                        if len(va_nn) == 0:
+                            continue
+                        if len(tr_nn) == 0:
+                            oof[va_nn] = prior
+                            continue
+                        f_prior = float(np.mean(y_arr[tr_f]))
+                        f_tmp = pd.DataFrame({"k": s_str.iloc[tr_nn].to_numpy(), "y": y_arr[tr_nn]})
+                        f_agg = f_tmp.groupby("k", sort=False)["y"].agg(["sum", "count"])
+                        f_map = ((f_agg["sum"] + m * f_prior) / (f_agg["count"] + m)).to_dict()
+                        oof[va_nn] = (
+                            s_str.iloc[va_nn].map(f_map).fillna(f_prior).to_numpy(dtype=np.float32)
+                        )
+                else:
+                    oof[non_null_mask] = prior
+                self._train_oof_te_[col] = oof
+
+        # 2. Fit ordinal categorical vocabularies strictly on Train
+        self.categorical_maps_ = {}
+        for col in IEEE_CATEGORICAL_COLUMNS:
+            if col in X_df.columns and not X_df[col].isna().all():
+                uniq = sorted(X_df[col].dropna().astype(str).unique().tolist())
+                self.categorical_maps_[col] = {val: idx for idx, val in enumerate(uniq)}
+
+        # 3. Build ordered feature list (strictly excluding target/ID/raw TransactionDT)
+        ordered: List[str] = []
+        for col in REQUIRED_IEEE_FEATURE_COLUMNS:
+            if col in EXCLUDED_COLUMNS:
+                continue
+            if col in X_df.columns and not X_df[col].isna().all():
+                ordered.append(col)
+
+        for col in CAUSAL_VELOCITY_COLUMNS:
+            if col in X_df.columns and not X_df[col].isna().all():
+                ordered.append(col)
+
+        for col in self.high_card_cols:
+            if col in self.freq_maps_:
+                ordered.append(f"{col}_freq")
+            if col in self.target_maps_:
+                ordered.append(f"{col}_te")
+
+        self.feature_names_ = ordered
         self._is_fitted = True
         return self
 
-    def transform(self, X: Union[pd.DataFrame, np.ndarray, dict, list]) -> np.ndarray:
+    def fit_transform(self, X: Union[pd.DataFrame, dict, list], y: Optional[Union[pd.Series, np.ndarray]] = None) -> np.ndarray:
+        self.fit(X, y)
         X_df = self._ensure_dataframe(X)
-        df_feat = self._engineer_features(X_df.copy())
-        
-        # Transform numeric
-        num_arr = self._scaler.transform(df_feat[NUMERIC_BANKING_FEATURES])
-        
-        # Transform categorical
-        cat_arr = self._ohe.transform(df_feat[CATEGORICAL_BANKING_FEATURES].astype(str))
-        
-        return np.hstack([num_arr, cat_arr])
+        return self._transform_internal(X_df, use_train_oof=True)
 
-    def fit_transform(self, X: Union[pd.DataFrame, dict, list], y: Optional[pd.Series] = None) -> np.ndarray:
-        return self.fit(X, y).transform(X)
+    def transform(self, X: Union[pd.DataFrame, np.ndarray, dict, list]) -> np.ndarray:
+        if not self._is_fitted:
+            raise RuntimeError("IeeeCisDataPreprocessor must be fitted before transform().")
+        X_df = self._ensure_dataframe(X)
+        return self._transform_internal(X_df, use_train_oof=False)
+
+    def _transform_internal(self, df: pd.DataFrame, use_train_oof: bool) -> np.ndarray:
+        df_norm = self._normalize_runtime_aliases(df)
+        n = len(df_norm)
+        out = np.full((n, len(self.feature_names_)), np.nan, dtype=np.float32)
+
+        if n == 1:
+            row_vals = df_norm.to_dict(orient="records")[0]
+            for j, feat in enumerate(self.feature_names_):
+                if feat.endswith("_freq"):
+                    src = feat[: -len("_freq")]
+                    val = row_vals.get(src)
+                    if val is not None and not pd.isna(val) and src in self.freq_maps_:
+                        out[0, j] = np.float32(self.freq_maps_[src].get(str(val), 0.0))
+                elif feat.endswith("_te"):
+                    src = feat[: -len("_te")]
+                    val = row_vals.get(src)
+                    if val is not None and not pd.isna(val) and src in self.target_maps_:
+                        out[0, j] = np.float32(self.target_maps_[src].get(str(val), self.global_prior_))
+                elif feat in self.categorical_maps_:
+                    val = row_vals.get(feat)
+                    if val is not None and not pd.isna(val):
+                        out[0, j] = np.float32(self.categorical_maps_[feat].get(str(val), -1.0))
+                elif feat in row_vals:
+                    val = row_vals[feat]
+                    if val is not None:
+                        try:
+                            fval = float(val)
+                            if math.isfinite(fval):
+                                out[0, j] = np.float32(fval)
+                        except (TypeError, ValueError):
+                            pass
+            return out
+
+        col_set = set(df_norm.columns)
+        for j, feat in enumerate(self.feature_names_):
+            if feat.endswith("_freq"):
+                src = feat[: -len("_freq")]
+                if src in col_set and src in self.freq_maps_:
+                    fmap = self.freq_maps_[src]
+                    s = df_norm[src]
+                    non_null = ~s.isna().to_numpy()
+                    if np.any(non_null):
+                        vals = s.iloc[non_null].astype(str).map(fmap).fillna(0.0).to_numpy(dtype=np.float32)
+                        out[non_null, j] = vals
+            elif feat.endswith("_te"):
+                src = feat[: -len("_te")]
+                if use_train_oof and self._train_oof_te_ is not None and src in self._train_oof_te_ and n == self._train_row_count_:
+                    out[:, j] = self._train_oof_te_[src]
+                elif src in col_set and src in self.target_maps_:
+                    tmap = self.target_maps_[src]
+                    s = df_norm[src]
+                    non_null = ~s.isna().to_numpy()
+                    if np.any(non_null):
+                        vals = (
+                            s.iloc[non_null]
+                            .astype(str)
+                            .map(tmap)
+                            .fillna(self.global_prior_)
+                            .to_numpy(dtype=np.float32)
+                        )
+                        out[non_null, j] = vals
+            elif feat in self.categorical_maps_:
+                if feat in col_set:
+                    cmap = self.categorical_maps_[feat]
+                    s = df_norm[feat]
+                    non_null = ~s.isna().to_numpy()
+                    if np.any(non_null):
+                        vals = s.iloc[non_null].astype(str).map(cmap).fillna(-1.0).to_numpy(dtype=np.float32)
+                        out[non_null, j] = vals
+            elif feat in col_set:
+                col_s = df_norm[feat]
+                if np.issubdtype(col_s.dtype, np.number):
+                    out[:, j] = col_s.to_numpy(dtype=np.float32)
+                else:
+                    out[:, j] = pd.to_numeric(col_s, errors="coerce").to_numpy(dtype=np.float32)
+
+        return out
+
+    def release_oof_cache(self) -> None:
+        """Drop train OOF vectors after fit_transform to keep serialized .pkl compact."""
+        self._train_oof_te_ = None
 
     def get_feature_names_out(self, input_features=None) -> List[str]:
-        return list(self._feature_names_cache)
+        return list(self.feature_names_)
 
     def get_feature_names(self) -> List[str]:
-        return list(self._feature_names_cache)
-
-    # ── Internal Feature Generators ──────────────────────────────────────────
+        return list(self.feature_names_)
 
     def _ensure_dataframe(self, X: Union[pd.DataFrame, np.ndarray, dict, list]) -> pd.DataFrame:
         if isinstance(X, pd.DataFrame):
             return X
-        elif isinstance(X, dict):
+        if isinstance(X, dict):
             return pd.DataFrame([X])
-        elif isinstance(X, list):
+        if isinstance(X, list):
             return pd.DataFrame(X)
-        elif isinstance(X, np.ndarray):
-            if hasattr(self, "_feature_names_cache") and self._feature_names_cache:
-                cols = self._feature_names_cache[:X.shape[1]]
-                return pd.DataFrame(X, columns=cols)
-            return pd.DataFrame(X)
-        else:
-            return pd.DataFrame(X)
+        if isinstance(X, np.ndarray):
+            cols = self.feature_names_[: X.shape[1]] if self.feature_names_ else None
+            return pd.DataFrame(X, columns=cols)
+        return pd.DataFrame(X)
 
-    def _engineer_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        # Standardize amount column name if needed
-        if "amount" in df.columns and "transaction_amount" not in df.columns:
-            df["transaction_amount"] = df["amount"]
-
-        # Impute defaults for missing fields
-        for col, default in DEFAULT_FEATURE_VALUES.items():
-            if col not in df.columns:
-                df[col] = default
-            else:
-                df[col] = df[col].fillna(default)
-
-        # 1. Amount & Balance Features
-        amt = pd.to_numeric(df["transaction_amount"], errors="coerce").fillna(0.0).clip(lower=0.0)
-        bal = pd.to_numeric(df["account_balance"], errors="coerce").fillna(50000.0).clip(lower=0.0)
-        credit = pd.to_numeric(df["credit_score"], errors="coerce").fillna(650.0).clip(lower=300.0, upper=900.0)
-        has_l = pd.to_numeric(df["has_loan"], errors="coerce").fillna(0.0).clip(lower=0.0, upper=1.0)
-        emi = pd.to_numeric(df["emi_amount"], errors="coerce").fillna(0.0).clip(lower=0.0)
-
-        df["transaction_amount"] = amt
-        df["log_transaction_amount"] = np.log1p(amt)
-        df["transaction_amount_sq"] = amt ** 2
-        df["account_balance"] = bal
-        df["log_account_balance"] = np.log1p(bal)
-        df["amount_to_balance_ratio"] = amt / (bal + 1.0)
-        df["credit_score"] = credit
-        df["has_loan"] = has_l
-        df["emi_amount"] = emi
-        df["log_emi_amount"] = np.log1p(emi)
-        df["emi_to_balance_ratio"] = emi / (bal + 1.0)
-        df["amount_to_emi_ratio"] = amt / (emi + 1.0)
-
-        # 2. Diurnal / Temporal Features
-        if "transaction_hour" in df.columns:
-            hour = pd.to_numeric(df["transaction_hour"], errors="coerce").fillna(12.0)
-        elif "hour_of_day" in df.columns:
-            hour = pd.to_numeric(df["hour_of_day"], errors="coerce").fillna(12.0)
-        elif "transaction_time" in df.columns:
-            hour = pd.to_datetime(df["transaction_time"], format="%H:%M", errors="coerce").dt.hour.fillna(12.0)
-        else:
-            hour = pd.Series(12.0, index=df.index)
-
-        df["transaction_hour"] = hour
-        df["hour_sin"] = np.sin(2.0 * np.pi * hour / 24.0)
-        df["hour_cos"] = np.cos(2.0 * np.pi * hour / 24.0)
-        df["is_night_txn"] = np.where((hour < 6) | (hour >= 22), 1.0, 0.0)
-
-        # 3. Customer Historical Features (Zero-Leakage)
-        if "cust_txn_count_prior" not in df.columns:
-            # Check if batch data with customer_id is present
-            if "customer_id" in df.columns and len(df) > 1 and "transaction_date" in df.columns:
-                # Chronological sort
-                if "transaction_time" in df.columns:
-                    df["_tmp_dt"] = pd.to_datetime(df["transaction_date"] + " " + df["transaction_time"], errors="coerce")
-                else:
-                    df["_tmp_dt"] = pd.to_datetime(df["transaction_date"], errors="coerce")
-
-                # Expanding prior features
-                df["cust_txn_count_prior"] = df.groupby("customer_id").cumcount().astype(float)
-                cum_sum = df.groupby("customer_id")["transaction_amount"].cumsum()
-                prior_sum = cum_sum - df["transaction_amount"]
-                df["cust_avg_amount_prior"] = np.where(
-                    df["cust_txn_count_prior"] > 0,
-                    prior_sum / np.maximum(df["cust_txn_count_prior"], 1),
-                    df["transaction_amount"]
-                )
-                df["cust_amount_diff_from_avg"] = df["transaction_amount"] - df["cust_avg_amount_prior"]
-                df["cust_amount_ratio_to_avg"] = df["transaction_amount"] / (df["cust_avg_amount_prior"] + 1.0)
-
-                prev_dt = df.groupby("customer_id")["_tmp_dt"].shift(1)
-                df["cust_time_since_last_txn_hours"] = ((df["_tmp_dt"] - prev_dt).dt.total_seconds() / 3600.0).fillna(168.0)
-                df.drop(columns=["_tmp_dt"], inplace=True)
-
-                if "channel" in df.columns:
-                    prev_channel = df.groupby("customer_id")["channel"].shift(1)
-                    df["cust_channel_change"] = np.where(prev_channel.isna(), 0.0, (df["channel"] != prev_channel).astype(float))
-                else:
-                    df["cust_channel_change"] = 0.0
-
-                if "transaction_type" in df.columns:
-                    prev_type = df.groupby("customer_id")["transaction_type"].shift(1)
-                    df["cust_type_change"] = np.where(prev_type.isna(), 0.0, (df["transaction_type"] != prev_type).astype(float))
-                else:
-                    df["cust_type_change"] = 0.0
-            else:
-                # Single transaction realtime defaults
-                df["cust_txn_count_prior"] = 1.0
-                df["cust_avg_amount_prior"] = df["transaction_amount"]
-                df["cust_amount_diff_from_avg"] = 0.0
-                df["cust_amount_ratio_to_avg"] = 1.0
-                df["cust_time_since_last_txn_hours"] = 24.0
-                df["cust_channel_change"] = 0.0
-                df["cust_type_change"] = 0.0
-        else:
-            for c in [
-                "cust_txn_count_prior", "cust_avg_amount_prior", "cust_amount_diff_from_avg",
-                "cust_amount_ratio_to_avg", "cust_time_since_last_txn_hours",
-                "cust_channel_change", "cust_type_change"
-            ]:
-                df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0.0)
-
-        # Categorical string formatting
-        for col in CATEGORICAL_BANKING_FEATURES:
-            df[col] = df[col].astype(str)
-
-        return df
+    @staticmethod
+    def _normalize_runtime_aliases(df: pd.DataFrame) -> pd.DataFrame:
+        """Map runtime API / Redis feature aliases onto IEEE-CIS feature names via shared module."""
+        return normalize_runtime_features_df(df)
 
 
-# Backward compatibility alias
-CreditCardDataPreprocessor = BankingDataPreprocessor
+# Primary backend alias (keeps backward-compatible import name without old banking CSV logic)
+BankingDataPreprocessor = IeeeCisDataPreprocessor
+DatasetLoader = IeeeCisDatasetLoader

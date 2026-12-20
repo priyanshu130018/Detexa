@@ -8,7 +8,7 @@ Defines the exact, ordered feature vector shared across:
 1. Model Training & Offline Feature Extraction (Indian Banking Transactions)
 2. Batch CSV / Parquet Offline Inference
 3. Real-Time Online Inference (FastAPI)
-4. Distributed Stream Processing (Apache Flink / Kafka)
+4. Distributed Stream Processing (Kafka + Redis Stream Worker)
 
 Prevents Training-Serving Skew by strictly enforcing feature ordering, data types,
 and deterministic transformations.
@@ -17,6 +17,15 @@ and deterministic transformations.
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional
+
+from app.features.shared_features import (
+    COLD_START_AVG_AMOUNT,
+    COLD_START_COUNT,
+    COLD_START_DEVIATION_RATIO,
+    COLD_START_MAX_AMOUNT,
+    COLD_START_ROLLING_AMOUNT,
+    COLD_START_TIME_SINCE_LAST_HOURS,
+)
 
 FEATURE_SCHEMA_VERSION = "4.0.0"
 
@@ -64,17 +73,17 @@ CANONICAL_FEATURE_DEFINITIONS: List[FeatureDefinition] = [
     FeatureDefinition("is_night_txn", FeatureGroup.TEMPORAL, "float", 0.0, "Binary flag for off-peak nocturnal hours (22:00 - 06:00 IST)"),
 
     # ── Group 3: Customer Historical & Velocity Features (Leakage-Free) ──────
-    FeatureDefinition("cust_txn_count_prior", FeatureGroup.CUSTOMER_HISTORY, "float", 1.0, "Prior historical transaction count for this customer"),
-    FeatureDefinition("cust_avg_amount_prior", FeatureGroup.CUSTOMER_HISTORY, "float", 25000.0, "Customer historical moving average transaction amount (₹)"),
-    FeatureDefinition("cust_amount_diff_from_avg", FeatureGroup.CUSTOMER_HISTORY, "float", 0.0, "Deviation of current amount from customer historical mean (₹)"),
+    FeatureDefinition("cust_txn_count_prior", FeatureGroup.CUSTOMER_HISTORY, "float", COLD_START_COUNT, "Prior historical transaction count for this customer"),
+    FeatureDefinition("cust_avg_amount_prior", FeatureGroup.CUSTOMER_HISTORY, "float", COLD_START_AVG_AMOUNT, "Customer historical moving average transaction amount"),
+    FeatureDefinition("cust_amount_diff_from_avg", FeatureGroup.CUSTOMER_HISTORY, "float", 0.0, "Deviation of current amount from customer historical mean"),
     FeatureDefinition("cust_amount_ratio_to_avg", FeatureGroup.CUSTOMER_HISTORY, "float", 1.0, "Ratio of current amount to customer historical mean"),
-    FeatureDefinition("cust_time_since_last_txn_hours", FeatureGroup.CUSTOMER_HISTORY, "float", 24.0, "Hours elapsed since previous transaction by customer"),
+    FeatureDefinition("cust_time_since_last_txn_hours", FeatureGroup.CUSTOMER_HISTORY, "float", COLD_START_TIME_SINCE_LAST_HOURS, "Hours elapsed since previous transaction by customer"),
     FeatureDefinition("cust_channel_change", FeatureGroup.CUSTOMER_HISTORY, "float", 0.0, "Binary flag for sudden customer channel switch"),
     FeatureDefinition("cust_type_change", FeatureGroup.CUSTOMER_HISTORY, "float", 0.0, "Binary flag for sudden customer transaction type switch"),
 
     # ── Group 4: Behavioral & Biometrics ─────────────────────────────────────
-    FeatureDefinition("typing_speed", FeatureGroup.BEHAVIORAL, "float", 45.0, "Keystroke dynamic entry speed (chars/sec)"),
-    FeatureDefinition("mouse_velocity", FeatureGroup.BEHAVIORAL, "float", 250.0, "Cursor pointer movement velocity (px/sec)"),
+    FeatureDefinition("typing_speed", FeatureGroup.BEHAVIORAL, "float", 0.0, "Keystroke dynamic entry speed (chars/sec)"),
+    FeatureDefinition("mouse_velocity", FeatureGroup.BEHAVIORAL, "float", 0.0, "Cursor pointer movement velocity (px/sec)"),
     FeatureDefinition("failed_logins", FeatureGroup.BEHAVIORAL, "float", 0.0, "Recent failed authentication attempts"),
     FeatureDefinition("is_vpn", FeatureGroup.BEHAVIORAL, "float", 0.0, "Binary flag for anonymizing VPN connection"),
     FeatureDefinition("is_tor", FeatureGroup.BEHAVIORAL, "float", 0.0, "Binary flag for Tor exit node traffic"),
@@ -82,17 +91,17 @@ CANONICAL_FEATURE_DEFINITIONS: List[FeatureDefinition] = [
     FeatureDefinition("risk_combo", FeatureGroup.BEHAVIORAL, "float", 0.0, "Composite behavioral risk index (is_vpn + 2*is_tor + device_change)"),
 
     # ── Group 5: Redis Real-Time Sliding Windows ─────────────────────────────
-    FeatureDefinition("velocity_1m", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Rolling transaction count in the last 1 minute"),
-    FeatureDefinition("velocity_5m", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Rolling transaction count in the last 5 minutes"),
-    FeatureDefinition("velocity_15m", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Rolling transaction count in the last 15 minutes"),
-    FeatureDefinition("velocity_1h", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Rolling transaction count in the last 1 hour"),
-    FeatureDefinition("velocity_24h", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Cumulative transaction count in the last 24 hours"),
-    FeatureDefinition("rolling_amount_1h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Cumulative monetary amount spent in the last 1 hour"),
-    FeatureDefinition("avg_amount_1h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Moving average transaction amount in the last 1 hour"),
-    FeatureDefinition("max_amount_1h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Maximum single transaction amount in the last 1 hour"),
-    FeatureDefinition("rolling_amount_24h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Cumulative monetary amount spent in the last 24 hours"),
-    FeatureDefinition("avg_amount_24h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Moving average transaction amount in the last 24 hours"),
-    FeatureDefinition("amount_deviation_ratio", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Current amount divided by 1-hour historical moving average"),
+    FeatureDefinition("velocity_1m", FeatureGroup.REDIS_REALTIME, "float", COLD_START_COUNT, "Rolling transaction count in the last 1 minute"),
+    FeatureDefinition("velocity_5m", FeatureGroup.REDIS_REALTIME, "float", COLD_START_COUNT, "Rolling transaction count in the last 5 minutes"),
+    FeatureDefinition("velocity_15m", FeatureGroup.REDIS_REALTIME, "float", COLD_START_COUNT, "Rolling transaction count in the last 15 minutes"),
+    FeatureDefinition("velocity_1h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_COUNT, "Rolling transaction count in the last 1 hour"),
+    FeatureDefinition("velocity_24h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_COUNT, "Cumulative transaction count in the last 24 hours"),
+    FeatureDefinition("rolling_amount_1h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_ROLLING_AMOUNT, "Cumulative monetary amount spent in the last 1 hour"),
+    FeatureDefinition("avg_amount_1h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_AVG_AMOUNT, "Moving average transaction amount in the last 1 hour"),
+    FeatureDefinition("max_amount_1h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_MAX_AMOUNT, "Maximum single transaction amount in the last 1 hour"),
+    FeatureDefinition("rolling_amount_24h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_ROLLING_AMOUNT, "Cumulative monetary amount spent in the last 24 hours"),
+    FeatureDefinition("avg_amount_24h", FeatureGroup.REDIS_REALTIME, "float", COLD_START_AVG_AMOUNT, "Moving average transaction amount in the last 24 hours"),
+    FeatureDefinition("amount_deviation_ratio", FeatureGroup.REDIS_REALTIME, "float", COLD_START_DEVIATION_RATIO, "Current amount divided by 1-hour historical moving average"),
     FeatureDefinition("distinct_merchants_1h", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Distinct merchant destinations visited in 1 hour"),
     FeatureDefinition("distinct_categories_1h", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Distinct merchant categories transacted with in 1 hour"),
     FeatureDefinition("distinct_devices_15m", FeatureGroup.REDIS_REALTIME, "float", 1.0, "Distinct hardware devices used in the last 15 minutes"),
@@ -103,7 +112,7 @@ CANONICAL_FEATURE_DEFINITIONS: List[FeatureDefinition] = [
     FeatureDefinition("consecutive_failures", FeatureGroup.REDIS_REALTIME, "float", 0.0, "Consecutive authentication / decline streak"),
     FeatureDefinition("high_risk_flags_24h", FeatureGroup.REDIS_REALTIME, "float", 0.0, "High-risk alerts triggered by user in last 24 hours"),
 
-    # ── Group 6: Neo4j Graph Relationship Features ───────────────────────────
+    # ── Group 6: Entity Link Graph Relationship Features (Redis Sets + Postgres) ──
     FeatureDefinition("graph_shared_device_users", FeatureGroup.GRAPH_RELATIONSHIP, "float", 1.0, "Distinct user accounts linked to this hardware device"),
     FeatureDefinition("graph_shared_ip_users", FeatureGroup.GRAPH_RELATIONSHIP, "float", 1.0, "Distinct user accounts sharing this IP address"),
     FeatureDefinition("graph_shared_device_frauds", FeatureGroup.GRAPH_RELATIONSHIP, "float", 0.0, "Confirmed fraudulent transactions from this hardware device"),

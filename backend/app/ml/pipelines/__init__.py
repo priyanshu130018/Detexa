@@ -1,28 +1,36 @@
 """
 app/ml/pipelines/__init__.py
 ─────────────────────────────────────────────────────────────────────────────
-ML Pipeline exports.
+ML Pipeline exports (IEEE-CIS Fraud Detection + Behavioral Anomaly).
 """
 
 from app.ml.pipelines.data_preprocessor import (
-    CreditCardDataPreprocessor,
+    BankingDataPreprocessor,
     DatasetLoader,
     DatasetSplits,
+    IeeeCisDataPreprocessor,
+    IeeeCisDatasetLoader,
 )
 from app.ml.pipelines.feature_engineering import (
-    CreditFeatureEngineer,
+    BankingFeatureEngineer,
     BehaviorFeatureEngineer,
+    IeeeCisFeatureEngineer,
 )
 from app.ml.pipelines.training_pipeline import (
-    ModelTrainingPipeline,
+    BankingTrainingPipeline,
     EvaluationMetrics,
+    ModelTrainingPipeline,
 )
 
 __all__ = [
-    "CreditCardDataPreprocessor",
+    "IeeeCisDataPreprocessor",
+    "IeeeCisDatasetLoader",
+    "IeeeCisFeatureEngineer",
+    "BankingDataPreprocessor",
+    "BankingFeatureEngineer",
+    "BankingTrainingPipeline",
     "DatasetLoader",
     "DatasetSplits",
-    "CreditFeatureEngineer",
     "BehaviorFeatureEngineer",
     "ModelTrainingPipeline",
     "EvaluationMetrics",
