@@ -177,7 +177,10 @@ class FeatureEnrichmentOperator:
         try:
             now_ts = float(ts_candidate) if ts_candidate is not None else time.time()
         except (TypeError, ValueError):
-            now_ts = time.time()
+            try:
+                now_ts = datetime.fromisoformat(str(ts_candidate).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                now_ts = time.time()
         event_id = str(header.get("event_id") or payload.get("event_id") or str(now_ts))
         idempotency_key = str(
             header.get("idempotency_key")

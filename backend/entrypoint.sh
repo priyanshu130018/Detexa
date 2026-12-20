@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# If command is provided (e.g. worker process: python -m flink.run_job)
+# If command is provided (e.g. worker process: python -m stream_worker.run_job)
 if [ "$1" = "python" ]; then
     echo "==> [Detexa Worker] Starting worker process: $@"
     exec "$@"

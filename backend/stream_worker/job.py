@@ -1,7 +1,7 @@
 """
-flink/job.py
+stream_worker/job.py
 ─────────────────────────────────────────────────────────────────────────────
-Apache Flink Stream Processing Job for Real-Time Fraud Detection.
+Kafka + Redis Stream Worker Processing Job for Real-Time Fraud Detection.
 
 Orchestrates the end-to-end streaming DAG:
 Kafka Source (`detexa.transactions.raw`)
@@ -20,20 +20,20 @@ import logging
 import time
 from typing import Any, Callable, Dict, Optional
 
-from flink.config import flink_config
-from flink.operators.decision_operator import DecisionOperator
-from flink.operators.feature_enrichment_operator import FeatureEnrichmentOperator
-from flink.operators.fraud_scoring_operator import FraudScoringOperator
-from flink.operators.kafka_sink import KafkaSinkOperator
-from flink.operators.postgres_sink import PostgreSQLSinkOperator
+from stream_worker.config import worker_config
+from stream_worker.operators.decision_operator import DecisionOperator
+from stream_worker.operators.feature_enrichment_operator import FeatureEnrichmentOperator
+from stream_worker.operators.fraud_scoring_operator import FraudScoringOperator
+from stream_worker.operators.kafka_sink import KafkaSinkOperator
+from stream_worker.operators.postgres_sink import PostgreSQLSinkOperator
 
-logger = logging.getLogger("detexa.flink.job")
+logger = logging.getLogger("detexa.stream_worker.job")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
 
-class TransactionFraudStreamingJob:
+class KafkaRedisStreamJob:
     """
-    Main PyFlink Streaming Coordinator for Detexa.
+    Main Kafka + Redis Stream Worker Coordinator for Detexa.
     Encapsulates stateful operators and stream pipeline logic.
     """
 
@@ -90,10 +90,11 @@ class TransactionFraudStreamingJob:
             )
         except Exception as exc:
             logger.error(f"PostgreSQL Sink Error for {enriched_event.transaction_ref}: {exc}")
+            raise
 
         # Step 5: Outbound Kafka Sink
         try:
-            self.kafka_sink.emit_scored_and_alerts(
+            emitted = self.kafka_sink.emit_scored_and_alerts(
                 event=enriched_event,
                 fraud_score=fraud_score,
                 risk_level=risk_level,
@@ -102,17 +103,32 @@ class TransactionFraudStreamingJob:
                 shap_drivers=shap_drivers,
                 latency_ms=latency_ms,
             )
+            if emitted is False:
+                raise RuntimeError("Kafka sink rejected output")
         except Exception as exc:
             logger.error(f"Kafka Sink Error for {enriched_event.transaction_ref}: {exc}")
+            raise
 
         return {
             "transaction_ref": enriched_event.transaction_ref,
             "user_id": enriched_event.user_id,
+            "customer_id": enriched_event.customer_id,
             "amount": enriched_event.amount,
+            "transaction_amount": enriched_event.transaction_amount,
+            "currency": enriched_event.currency,
+            "merchant": enriched_event.merchant,
+            "category": enriched_event.category,
+            "country": enriched_event.country,
+            "payment_mode": enriched_event.payment_mode or enriched_event.transaction_type,
+            "transaction_type": enriched_event.transaction_type,
+            "city": enriched_event.city,
+            "vpa": enriched_event.vpa,
             "fraud_score": fraud_score,
             "risk_level": risk_level,
             "decision": decision,
+            "is_fraud": decision == "BLOCK",
             "reason_codes": reason_codes,
+            "shap_values": shap_drivers,
             "latency_ms": round(latency_ms, 2),
             "window_metrics": {
                 "velocity_1m": enriched_event.window_metrics.velocity_1m,
@@ -127,36 +143,6 @@ class TransactionFraudStreamingJob:
             },
         }
 
-    def build_pyflink_environment(self):
-        """
-        Constructs the Apache PyFlink StreamExecutionEnvironment if pyflink is available.
-        Sets checkpointing, parallelism, state backend, and watermarking.
-        """
-        try:
-            from pyflink.datastream import StreamExecutionEnvironment, CheckpointingMode
-            from pyflink.common import WatermarkStrategy, Duration
-
-            env = StreamExecutionEnvironment.get_execution_environment()
-            env.set_parallelism(flink_config.parallelism)
-
-            # Checkpointing configuration
-            env.enable_checkpointing(flink_config.checkpoint_interval_ms)
-            cp_config = env.get_checkpoint_config()
-            cp_config.set_checkpointing_mode(CheckpointingMode.EXACTLY_ONCE)
-            cp_config.set_min_pause_between_checkpoints(flink_config.min_pause_between_checkpoints_ms)
-            cp_config.set_checkpoint_timeout(flink_config.checkpoint_timeout_ms)
-            cp_config.set_max_concurrent_checkpoints(1)
-
-            logger.info(
-                f"PyFlink StreamExecutionEnvironment initialized (Parallelism: {flink_config.parallelism}, "
-                f"Checkpoints: {flink_config.checkpoint_interval_ms}ms)"
-            )
-            return env
-        except ImportError:
-            logger.info("pyflink package not installed in environment; using standalone streaming coordinator.")
-            return None
-
-
-def create_streaming_job() -> TransactionFraudStreamingJob:
-    """Factory function for creating the transaction fraud streaming job."""
-    return TransactionFraudStreamingJob()
+def create_streaming_job() -> KafkaRedisStreamJob:
+    """Factory function for creating the Kafka + Redis stream worker job."""
+    return KafkaRedisStreamJob()

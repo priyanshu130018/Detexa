@@ -1,20 +1,22 @@
 """
-flink/operators/postgres_sink.py
+stream_worker/operators/postgres_sink.py
 ─────────────────────────────────────────────────────────────────────────────
-Idempotent PostgreSQL Sink Operator for PyFlink stream pipelines.
+Idempotent PostgreSQL Sink Operator for Kafka + Redis stream pipelines.
 Ensures exactly-once delivery semantics via deterministic idempotency keys and
 atomic multi-table SQL transaction blocks.
 """
 
 from datetime import datetime, timezone
+import logging
 from typing import Any, Dict, List, Optional
 import uuid
 
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker, Session
 
-from flink.config import flink_config
-from flink.models.state_schemas import FlinkEnrichedEvent
+from stream_worker.config import worker_config
+from stream_worker.models.state_schemas import StreamEnrichedEvent
 from app.db.models import (
     AlertStatus,
     AuditLog,
@@ -26,7 +28,32 @@ from app.db.models import (
     Merchant,
     RiskLevel,
     Transaction,
+    User,
 )
+
+logger = logging.getLogger("detexa.stream_worker.postgres_sink")
+
+
+def _parse_risk_level(val: Any) -> RiskLevel:
+    """Safely convert strings or enums into RiskLevel."""
+    if isinstance(val, RiskLevel):
+        return val
+    s = str(val).strip().capitalize()
+    try:
+        return RiskLevel(s)
+    except ValueError:
+        return RiskLevel.MEDIUM
+
+
+def _parse_decision(val: Any) -> DecisionType:
+    """Safely convert strings or enums into DecisionType."""
+    if isinstance(val, DecisionType):
+        return val
+    s = str(val).strip().upper()
+    try:
+        return DecisionType(s)
+    except ValueError:
+        return DecisionType.REVIEW
 
 
 class PostgreSQLSinkOperator:
@@ -35,7 +62,7 @@ class PostgreSQLSinkOperator:
     """
 
     def __init__(self, db_url: Optional[str] = None):
-        self.db_url = db_url or flink_config.database_url
+        self.db_url = db_url or worker_config.database_url
         self.is_sqlite = self.db_url.startswith("sqlite")
         engine_kwargs = {}
         if self.is_sqlite:
@@ -51,7 +78,7 @@ class PostgreSQLSinkOperator:
 
     def write_event(
         self,
-        event: FlinkEnrichedEvent,
+        event: StreamEnrichedEvent,
         fraud_score: float,
         risk_level_str: str,
         decision_str: str,
@@ -61,6 +88,8 @@ class PostgreSQLSinkOperator:
     ):
         """
         Idempotent write into normalized PostgreSQL tables.
+        Persists full Indian banking context, related entities, fraud predictions,
+        and alerts within an atomic ACID transaction.
         """
         session: Session = self.SessionLocal()
         try:
@@ -76,17 +105,23 @@ class PostgreSQLSinkOperator:
             user_id_val: Optional[uuid.UUID] = None
             if event.user_id:
                 try:
-                    user_id_val = uuid.UUID(str(event.user_id))
-                except ValueError:
-                    pass
+                    candidate_id = uuid.UUID(str(event.user_id))
+                    # Verify user exists in DB to prevent foreign key violation
+                    user_exists = session.query(User.id).filter(User.id == candidate_id).first()
+                    if user_exists:
+                        user_id_val = candidate_id
+                except (ValueError, TypeError):
+                    user_id_val = None
 
             # 2. Resolve Merchant
-            merchant = session.query(Merchant).filter(Merchant.name == event.merchant).first()
+            merchant_name = event.merchant or "Online Merchant"
+            merchant_category = event.merchant_category or event.category or "Retail"
+            merchant = session.query(Merchant).filter(Merchant.name == merchant_name).first()
             if not merchant:
                 merchant = Merchant(
                     id=uuid.uuid4(),
-                    name=event.merchant,
-                    category=event.category,
+                    name=merchant_name,
+                    category=merchant_category,
                     risk_score=0.0,
                     created_at=datetime.now(timezone.utc),
                 )
@@ -117,41 +152,62 @@ class PostgreSQLSinkOperator:
                     ip_obj = IPAddress(
                         id=uuid.uuid4(),
                         ip_address=event.ip_address,
-                        geo_country=event.country,
+                        geo_country=event.country or "IN",
                         reputation_score=0.0,
                         last_checked_at=datetime.now(timezone.utc),
                     )
                     session.add(ip_obj)
                     session.flush()
 
-            risk_level_enum = RiskLevel(risk_level_str)
-            decision_enum = DecisionType(decision_str)
-            is_fraud = (decision_enum == DecisionType.BLOCK or fraud_score >= flink_config.fraud_threshold)
+            risk_level_enum = _parse_risk_level(risk_level_str)
+            decision_enum = _parse_decision(decision_str)
+            is_fraud = (decision_enum == DecisionType.BLOCK or fraud_score >= worker_config.fraud_threshold)
 
-            # 5. Insert Transaction
+            txn_timestamp = (
+                datetime.fromtimestamp(event.ingestion_ts, tz=timezone.utc)
+                if event.ingestion_ts
+                else datetime.now(timezone.utc)
+            )
+
+            # 5. Insert Transaction with all supported Indian Banking fields
             txn = Transaction(
                 id=uuid.uuid4(),
                 user_id=user_id_val,
+                customer_id=event.customer_id,
                 merchant_id=merchant.id,
                 device_id=device.id if device else None,
                 ip_id=ip_obj.id if ip_obj else None,
                 transaction_ref=event.transaction_ref,
                 amount=event.amount,
-                transaction_amount=event.amount,
-                currency=event.currency,
+                transaction_amount=event.transaction_amount if event.transaction_amount is not None else event.amount,
+                currency=event.currency or "INR",
                 merchant=merchant.name,
                 category=merchant.category,
-                country=event.country,
+                country=event.country or "IN",
+                # Indian Banking Transaction Attributes
+                account_type=event.account_type,
+                transaction_type=event.transaction_type,
+                transaction_direction=event.transaction_direction,
+                account_balance=event.account_balance,
+                merchant_category=merchant_category,
+                state=event.state,
+                credit_score=event.credit_score,
+                has_loan=event.has_loan,
+                loan_type=event.loan_type,
+                emi_amount=event.emi_amount,
+                transaction_status=event.transaction_status,
+                channel=event.channel,
+                kyc_status=event.kyc_status,
+                transaction_hour=event.transaction_hour,
+                transaction_date=event.transaction_date,
+                transaction_time=event.transaction_time,
+                # ML / Decisioning Outputs
                 fraud_score=fraud_score,
                 risk_level=risk_level_enum,
                 is_fraud=is_fraud,
                 label=int(decision_enum == DecisionType.BLOCK),
-                timestamp=datetime.now(timezone.utc),
+                timestamp=txn_timestamp,
             )
-            for i in range(1, 29):
-                k = f"v{i}"
-                setattr(txn, k, event.pca_features.get(k, 0.0))
-
             session.add(txn)
             session.flush()
 
@@ -159,7 +215,7 @@ class PostgreSQLSinkOperator:
             pred = FraudPrediction(
                 id=uuid.uuid4(),
                 transaction_id=txn.id,
-                endpoint="/flink/stream-job",
+                endpoint="/stream-worker/job",
                 input_hash=event.idempotency_key,
                 fraud_score=fraud_score,
                 anomaly_score=None,
@@ -175,18 +231,19 @@ class PostgreSQLSinkOperator:
             session.flush()
 
             # 7. Insert FraudAlert if elevated risk
-            if decision_enum != DecisionType.ALLOW or fraud_score >= flink_config.fraud_threshold:
+            if decision_enum != DecisionType.ALLOW or fraud_score >= worker_config.fraud_threshold:
+                curr_symbol = "₹" if (event.currency or "INR").upper() == "INR" else f"{event.currency} "
                 alert = FraudAlert(
                     id=uuid.uuid4(),
                     user_id=txn.user_id,
                     transaction_id=txn.id,
                     prediction_id=pred.id,
-                    alert_type="flink_streaming_fraud",
+                    alert_type="kafka_redis_stream_fraud",
                     risk_level=risk_level_enum,
                     score=fraud_score,
                     description=(
-                        f"Flink stream alert on ${event.amount:.2f} at {merchant.name} "
-                        f"[Decision: {decision_str}, Triggers: {', '.join(reason_codes)}]"
+                        f"Stream worker alert on {curr_symbol}{txn.amount:.2f} at {merchant.name} "
+                        f"[Decision: {decision_enum.value}, Triggers: {', '.join(reason_codes)}]"
                     ),
                     status=AlertStatus.OPEN,
                     shap_values=shap_drivers,
@@ -208,14 +265,14 @@ class PostgreSQLSinkOperator:
             audit = AuditLog(
                 id=uuid.uuid4(),
                 user_id=txn.user_id,
-                action="FLINK_STREAM_PROCESSED",
+                action="STREAM_WORKER_PROCESSED",
                 entity_type="transaction",
                 entity_id=str(txn.id),
                 ip_address=event.ip_address,
                 details={
                     "transaction_ref": event.transaction_ref,
-                    "decision": decision_str,
-                    "risk_level": risk_level_str,
+                    "decision": decision_enum.value,
+                    "risk_level": risk_level_enum.value,
                     "fraud_score": fraud_score,
                     "reason_codes": reason_codes,
                 },
@@ -224,6 +281,14 @@ class PostgreSQLSinkOperator:
             session.add(audit)
 
             session.commit()
+        except IntegrityError as ie:
+            session.rollback()
+            # If a concurrent worker inserted the same transaction_ref, ignore duplicate
+            err_msg = str(ie).lower()
+            if "transaction_ref" in err_msg or "unique" in err_msg or "uq" in err_msg:
+                logger.warning(f"Duplicate transaction_ref {event.transaction_ref} caught during commit: {ie}")
+                return
+            raise ie
         except Exception as exc:
             session.rollback()
             raise exc

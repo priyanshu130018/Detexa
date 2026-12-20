@@ -1,4 +1,4 @@
-# ── Stage 1: Flink Worker Dependency Builder ─────────────────────────────────
+# ── Stage 1: Python Streaming Worker Dependency Builder ───────────────────────
 FROM python:3.11-slim AS builder
 
 WORKDIR /app
@@ -26,6 +26,6 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import sys; sys.exit(0)" || exit 1
+    CMD python -c "import sys, redis; sys.exit(0 if redis.Redis(host='redis').ping() else 1)"
 
-ENTRYPOINT ["python", "-m", "flink.run_job"]
+ENTRYPOINT ["python", "-m", "stream_worker.run_job"]

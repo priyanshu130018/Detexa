@@ -1,7 +1,7 @@
 """
 app/streaming/__init__.py
 ─────────────────────────────────────────────────────────────────────────────
-Real-time streaming pipeline exports (Kafka, Flink, Decision Engine).
+Real-time streaming pipeline exports (Kafka + Redis Stream Worker, Decision Engine).
 """
 
 from app.streaming.event_schemas import (
@@ -17,7 +17,7 @@ from app.streaming.event_schemas import (
 from app.streaming.kafka_producer import KafkaEventProducer
 from app.streaming.kafka_consumer import KafkaEventConsumer
 from app.streaming.decision_engine import RealTimeDecisionEngine
-from app.streaming.flink_processor import FlinkRealTimeStreamProcessor
+from app.streaming.stream_worker_processor import KafkaRedisStreamProcessor
 
 __all__ = [
     "AggregatedFeatures",
@@ -31,5 +31,5 @@ __all__ = [
     "KafkaEventProducer",
     "KafkaEventConsumer",
     "RealTimeDecisionEngine",
-    "FlinkRealTimeStreamProcessor",
+    "KafkaRedisStreamProcessor",
 ]

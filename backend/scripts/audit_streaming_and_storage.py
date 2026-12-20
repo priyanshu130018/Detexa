@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.config import settings
-from app.core.neo4j import get_neo4j_driver
+from app.graph import get_graph_service
 from app.core.redis import get_redis_client
 from app.graph import get_graph_service
 
@@ -56,29 +56,20 @@ def audit_streaming_and_storage():
         results["kafka"] = {"status": "UNAVAILABLE", "error": str(e)}
         print(f"  Kafka: UNAVAILABLE -> {e}")
 
-    # ── 2. FLINK RUNTIME AUDIT ────────────────────────────────────────────────
-    print("\n[2] Testing Apache Flink JobManager & State...")
+    # ── 2. KAFKA + REDIS STREAM WORKER AUDIT ─────────────────────────────────
+    print("\n[2] Checking Kafka + Redis Stream Worker Readiness...")
     try:
-        import httpx
-        flink_url = "http://detexa_flink_jobmanager:8081/overview"
-        with httpx.Client(timeout=4.0) as client:
-            resp = client.get(flink_url)
-            if resp.status_code == 200:
-                f_data = resp.json()
-                results["flink"] = {
-                    "status": "PASS",
-                    "slots_total": f_data.get("slots-total", 0),
-                    "slots_available": f_data.get("slots-available", 0),
-                    "jobs_running": f_data.get("jobs-running", 0),
-                    "flink_version": f_data.get("flink-version", "1.18.1"),
-                }
-                print(f"  Flink JobManager: PASS (v{f_data.get('flink-version')}, Slots={f_data.get('slots-total')}, Jobs Running={f_data.get('jobs-running')})")
-            else:
-                results["flink"] = {"status": "DEGRADED", "http_status": resp.status_code}
-                print(f"  Flink JobManager: HTTP {resp.status_code}")
+        from stream_worker.job import create_streaming_job
+        job = create_streaming_job()
+        results["stream_worker"] = {
+            "status": "PASS",
+            "worker_type": "Kafka + Redis stream worker",
+            "scoring_model_loaded": bool(getattr(job.scoring_op.inference_service, "_is_loaded", False)),
+        }
+        print("  Kafka + Redis Stream Worker: PASS")
     except Exception as e:
-        results["flink"] = {"status": "UNAVAILABLE", "note": str(e)}
-        print(f"  Flink JobManager: {e}")
+        results["stream_worker"] = {"status": "UNAVAILABLE", "note": str(e)}
+        print(f"  Kafka + Redis Stream Worker: {e}")
 
     # ── 3. REDIS CACHE & SLIDING WINDOW AUDIT ─────────────────────────────────
     print("\n[3] Testing Redis Feature Store & Cache Roundtrips...")
@@ -117,35 +108,21 @@ def audit_streaming_and_storage():
         results["redis"] = {"status": "FAIL", "error": str(e)}
         print(f"  Redis: FAILED -> {e}")
 
-    # ── 4. NEO4J GRAPH RESOLUTION & TRAVERSAL AUDIT ───────────────────────────
-    print("\n[4] Testing Neo4j Graph Ring & Topology Resolution...")
+    # ── 4. ENTITY LINK GRAPH (REDIS SETS + POSTGRESQL) AUDIT ─────────────────
+    print("\n[4] Testing Entity Link Graph (Redis Sets + PostgreSQL)...")
     try:
-        driver = get_neo4j_driver()
-        if driver:
-            with driver.session(database=settings.neo4j_database) as session:
-                # Count nodes
-                node_counts = session.run("""
-                    MATCH (n)
-                    RETURN labels(n)[0] AS label, count(n) AS count
-                    ORDER BY count DESC
-                """).data()
-                
-                # Test graph features calculation
-                graph_svc = get_graph_service()
-                features = graph_svc.get_features(user_id="usr_admin_001")
-
-                results["neo4j"] = {
-                    "status": "PASS",
-                    "topology_node_counts": {r["label"]: r["count"] for r in node_counts if r.get("label")},
-                    "graph_risk_features_resolved": features.to_dict() if hasattr(features, "to_dict") else dict(features),
-                }
-                print(f"  Neo4j Graph Engine: PASS (Resolved node topology: {len(node_counts)} entity labels)")
-        else:
-            results["neo4j"] = {"status": "DEGRADED/FALLBACK", "note": "Driver not enabled"}
-            print(f"  Neo4j: Fallback Mode Active")
+        graph_svc = get_graph_service()
+        health = graph_svc.health()
+        features = graph_svc.get_features(user_id="usr_admin_001")
+        results["entity_graph"] = {
+            "status": "PASS" if health.get("connected") else "DEGRADED",
+            "health": health,
+            "graph_risk_features_resolved": features.to_dict() if hasattr(features, "to_dict") else dict(features),
+        }
+        print(f"  Entity Link Graph (Redis + Postgres): {results['entity_graph']['status']}")
     except Exception as e:
-        results["neo4j"] = {"status": "FAIL", "error": str(e)}
-        print(f"  Neo4j: FAILED -> {e}")
+        results["entity_graph"] = {"status": "FAIL", "error": str(e)}
+        print(f"  Entity Link Graph: FAILED -> {e}")
 
     # Save results
     out_dir = "app/ml/saved" if os.path.exists("app/ml/saved") else "backend/app/ml/saved"

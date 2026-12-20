@@ -739,7 +739,7 @@ def build_runtime_causal_features(
 
 def build_streaming_payload_from_event(event: Any) -> Dict[str, Any]:
     """
-    Build unified inference payload from FlinkEnrichedEvent + WindowMetrics without duplicating
+    Build unified inference payload from StreamEnrichedEvent + WindowMetrics without duplicating
     feature logic or leaking bogus seconds_since_last_txn=0.0 cold-start defaults.
     """
     wm = getattr(event, "window_metrics", None)

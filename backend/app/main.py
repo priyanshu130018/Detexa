@@ -93,20 +93,29 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Could not pre-load ML models on startup: {exc}")
 
     # Initialize Redis connection pool
-    if settings.redis_enabled:
-        get_redis_client()
+    redis_client = get_redis_client() if settings.redis_enabled else None
 
-    # Initialize Realtime Broadcaster Event Loop
+    # Initialize Realtime Broadcaster Event Loop + Redis Pub/Sub Subscriber
+    broadcaster = None
     try:
         import asyncio
         from app.core.realtime_broadcaster import get_realtime_broadcaster
-        get_realtime_broadcaster().set_event_loop(asyncio.get_running_loop())
+        broadcaster = get_realtime_broadcaster()
+        broadcaster.set_event_loop(asyncio.get_running_loop())
+        if redis_client is not None:
+            broadcaster.start_redis_subscriber(redis_client=redis_client)
     except Exception as exc:
         logger.warning(f"Could not bind realtime broadcaster event loop: {exc}")
 
+    # Only the dedicated worker consumes raw transactions.
     yield
 
     logger.info(f"Shutting down {settings.app_name}...")
+    try:
+        if broadcaster is not None:
+            broadcaster.shutdown()
+    except Exception:
+        pass
 
 
 app = FastAPI(

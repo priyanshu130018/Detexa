@@ -1,14 +1,14 @@
 """
-flink/operators/decision_operator.py
+stream_worker/operators/decision_operator.py
 ─────────────────────────────────────────────────────────────────────────────
-Real-time Stream Decision Operator for PyFlink pipelines.
+Real-time Stream Decision Operator for Kafka + Redis pipelines.
 Evaluates multi-tier policy rules against streaming window metrics and ML scores.
 """
 
 from typing import List, Tuple
 
-from flink.config import flink_config
-from flink.models.state_schemas import FlinkEnrichedEvent
+from stream_worker.config import worker_config
+from stream_worker.models.state_schemas import StreamEnrichedEvent
 
 
 class DecisionOperator:
@@ -19,15 +19,15 @@ class DecisionOperator:
 
     def __init__(
         self,
-        fraud_threshold: float = flink_config.fraud_threshold,
-        high_risk_threshold: float = flink_config.high_risk_threshold,
+        fraud_threshold: float = worker_config.fraud_threshold,
+        high_risk_threshold: float = worker_config.high_risk_threshold,
     ):
         self.fraud_threshold = fraud_threshold
         self.high_risk_threshold = high_risk_threshold
 
     def evaluate(
         self,
-        event: FlinkEnrichedEvent,
+        event: StreamEnrichedEvent,
         ml_fraud_score: float,
     ) -> Tuple[str, str, List[str]]:
         wm = event.window_metrics

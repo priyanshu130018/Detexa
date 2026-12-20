@@ -1,7 +1,7 @@
 """
-app/streaming/flink_processor.py
+app/streaming/stream_worker_processor.py
 ─────────────────────────────────────────────────────────────────────────────
-Real-Time Stream Processing Engine (Apache Flink Architecture).
+Real-Time Stream Processing Engine (Kafka + Redis Stream Worker).
 Performs stateful window feature aggregation, ML fraud inference, multi-tier
 decisioning, idempotent PostgreSQL persistence, and Kafka event egress.
 """
@@ -114,13 +114,13 @@ class SlidingWindowState:
             )
 
 
-class FlinkRealTimeStreamProcessor:
+class KafkaRedisStreamProcessor:
     """
-    Core stream processing coordinator simulating Flink stream execution.
+    Core Kafka + Redis stream processing coordinator.
     Handles: Ingestion -> Stateful Windowing -> ML Inference -> Decisioning -> PostgreSQL -> Kafka Egress.
     """
 
-    _instance: Optional["FlinkRealTimeStreamProcessor"] = None
+    _instance: Optional["KafkaRedisStreamProcessor"] = None
     _lock = threading.Lock()
 
     def __init__(self):
@@ -130,7 +130,7 @@ class FlinkRealTimeStreamProcessor:
         self.producer = KafkaEventProducer.get_instance()
 
     @classmethod
-    def get_instance(cls) -> "FlinkRealTimeStreamProcessor":
+    def get_instance(cls) -> "KafkaRedisStreamProcessor":
         with cls._lock:
             if cls._instance is None:
                 cls._instance = cls()
@@ -149,7 +149,7 @@ class FlinkRealTimeStreamProcessor:
         user_key = payload.user_id or payload.transaction_ref
         now_ts = time.time()
 
-        # 1. Stateful Window Feature Processing (Flink Sliding Windows)
+        # 1. Stateful Window Feature Processing (Redis Sliding Windows)
         agg_features = self.window_state.record_and_compute(
             key=user_key,
             amount=payload.amount,
@@ -202,7 +202,7 @@ class FlinkRealTimeStreamProcessor:
             event_id=str(uuid.uuid4()),
             idempotency_key=event.header.idempotency_key,
             event_type=EventType.TRANSACTION_SCORED,
-            source="detexa-flink-stream-processor",
+            source="detexa-kafka-redis-stream-worker",
             partition_key=user_key,
         )
 
@@ -228,7 +228,7 @@ class FlinkRealTimeStreamProcessor:
                 event_id=str(uuid.uuid4()),
                 idempotency_key=event.header.idempotency_key,
                 event_type=EventType.ALERT_GENERATED,
-                source="detexa-flink-stream-processor",
+                source="detexa-kafka-redis-stream-worker",
                 partition_key=user_key,
             )
             alert_event = FraudAlertEvent(
@@ -249,35 +249,63 @@ class FlinkRealTimeStreamProcessor:
             )
             self.producer.send_alert_event(alert_event)
 
-        # 6. Real-Time Event Dispatch to UI (WebSocket & SSE Streams)
+        # 6. Real-Time Event Dispatch to UI (Redis pub/sub -> RealtimeBroadcaster fallback)
         try:
-            from app.core.realtime_broadcaster import RealtimeBroadcaster
+            from app.core.realtime_broadcaster import (
+                RealtimeBroadcaster,
+                publish_scored_transaction_to_redis,
+            )
+
             broadcaster = RealtimeBroadcaster.get_instance()
-            broadcaster.push_new_transaction({
+            tx_payload = {
                 "id": str(uuid.uuid4()),
                 "transaction_ref": payload.transaction_ref,
+                "customer_id": payload.customer_id,
+                "user_id": payload.user_id,
                 "amount": payload.amount,
+                "transaction_amount": payload.transaction_amount or payload.amount,
                 "merchant": payload.merchant,
                 "category": payload.category,
                 "country": payload.country,
                 "currency": payload.currency,
+                "payment_mode": payload.payment_mode or payload.transaction_type,
+                "transaction_type": payload.transaction_type,
+                "city": payload.city,
+                "vpa": payload.vpa,
                 "fraud_score": round(ml_fraud_score, 4),
                 "risk_level": risk_level.value,
                 "decision": decision.value,
                 "is_fraud": (decision == DecisionType.BLOCK or ml_fraud_score >= settings.fraud_threshold),
+                "shap_values": shap_drivers,
+                "latency_ms": round(latency_ms, 2),
+                "model_version": BankingFraudModel.MODEL_VERSION,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
-            if decision != DecisionType.ALLOW or ml_fraud_score >= settings.fraud_threshold:
-                broadcaster.push_fraud_alert({
-                    "id": str(uuid.uuid4()),
+            }
+            published_via_redis = (
+                publish_scored_transaction_to_redis(tx_payload)
+                if broadcaster.is_redis_subscriber_active()
+                else False
+            )
+            if not published_via_redis:
+                broadcaster.push_new_transaction(tx_payload)
+                broadcaster.push_decision({
                     "transaction_ref": payload.transaction_ref,
-                    "alert_type": "stream_fraud",
+                    "decision": decision.value,
+                    "fraud_score": round(ml_fraud_score, 4),
                     "risk_level": risk_level.value,
-                    "score": round(ml_fraud_score, 4),
-                    "description": f"Real-time {decision.value} alert on ₹{payload.amount:,.2f} at {payload.merchant}",
-                    "status": "open",
-                    "created_at": datetime.now(timezone.utc).isoformat(),
                 })
+                if decision != DecisionType.ALLOW or ml_fraud_score >= settings.fraud_threshold:
+                    broadcaster.push_fraud_alert({
+                        "id": str(uuid.uuid4()),
+                        "transaction_ref": payload.transaction_ref,
+                        "alert_type": "stream_fraud",
+                        "risk_level": risk_level.value,
+                        "score": round(ml_fraud_score, 4),
+                        "shap_values": shap_drivers,
+                        "description": f"Real-time {decision.value} alert on ₹{payload.amount:,.2f} at {payload.merchant}",
+                        "status": "open",
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    })
         except Exception as exc:
             logger.debug(f"Realtime broadcaster dispatch error: {exc}")
 

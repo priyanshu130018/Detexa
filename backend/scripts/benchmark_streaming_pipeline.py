@@ -2,10 +2,9 @@
 backend/scripts/benchmark_streaming_pipeline.py
 ─────────────────────────────────────────────────────────────────────────────
 End-to-End Streaming Pipeline Benchmark for Detexa:
-Validates: API -> Kafka -> Flink -> Redis/Neo4j -> XGBoost -> SHAP -> Decision Engine -> PostgreSQL -> WebSocket.
+Validates: API -> Kafka -> Redis stream worker -> XGBoost -> SHAP -> Decision Engine -> PostgreSQL -> WebSocket.
 
 Measures:
-- Flink status via localhost:8081
 - Ingestion throughput (TPS) at increasing rate tiers (100, 250, 500, 1000 TPS)
 - Total 10,000 transactions processed end-to-end
 - Message loss, duplicate decisions, and missing decisions
@@ -21,7 +20,6 @@ from pathlib import Path
 import random
 import sys
 import time
-import urllib.request
 import uuid
 import httpx
 from pydantic import BaseModel
@@ -31,7 +29,6 @@ backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000/api/v1")
-FLINK_URL = os.getenv("FLINK_URL", "http://localhost:8081/overview")
 RESULTS_PATH = backend_dir / "app" / "ml" / "saved" / "streaming_pipeline_benchmark.json"
 
 CATEGORIES = ["Retail", "Food_Dining", "Travel", "Utilities", "Electronics", "Entertainment"]
@@ -39,23 +36,6 @@ MERCHANTS = ["Amazon India", "Flipkart", "Swiggy", "Zomato", "IRCTC", "Tata Powe
 CHANNELS = ["Mobile_App", "Web", "ATM", "POS_Terminal", "Branch", "API"]
 TXN_TYPES = ["UPI", "IMPS", "NEFT", "POS", "ATM_Withdrawal", "Net_Banking"]
 STATES = ["Maharashtra", "Karnataka", "Delhi", "Tamil Nadu", "Telangana", "Gujarat", "West Bengal"]
-
-
-def check_flink_status():
-    """Verify Flink is active through localhost:8081"""
-    try:
-        req = urllib.request.Request(FLINK_URL, headers={"User-Agent": "Detexa-Benchmark"})
-        with urllib.request.urlopen(req, timeout=5) as response:
-            data = json.loads(response.read().decode())
-            return {
-                "status": "ONLINE",
-                "taskmanagers": data.get("taskmanagers", 0),
-                "slots_total": data.get("slots-total", 0),
-                "slots_available": data.get("slots-available", 0),
-                "flink_version": data.get("flink-version", "unknown"),
-            }
-    except Exception as exc:
-        return {"status": "OFFLINE", "error": str(exc)}
 
 
 async def get_or_create_auth_token(client: httpx.AsyncClient):
@@ -220,11 +200,6 @@ async def main():
     print("DETEXA REAL-TIME STREAMING PIPELINE BENCHMARK")
     print("=" * 70)
 
-    # 1. Check Flink cluster status
-    print("\n1. Inspecting Apache Flink Dashboard (localhost:8081)...")
-    flink_info = check_flink_status()
-    print(f"Flink Status: {flink_info.get('status')} | Version: {flink_info.get('flink_version')} | TaskManagers: {flink_info.get('taskmanagers')} | Slots: {flink_info.get('slots_available')}/{flink_info.get('slots_total')}")
-
     # 2. Authenticate
     print("\n2. Initializing JWT Session & Authenticating...")
     async with httpx.AsyncClient(timeout=15.0) as auth_client:
@@ -278,7 +253,6 @@ async def main():
 
     final_report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "flink_cluster": flink_info,
         "total_transactions_sent": total_sent,
         "total_successes": total_successes,
         "total_errors": total_errors,

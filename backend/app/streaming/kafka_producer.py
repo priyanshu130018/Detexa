@@ -145,7 +145,7 @@ class KafkaEventProducer:
             # Explicit local development/offline mode: buffer in in-memory event stream
             if topic in self._in_memory_buffers:
                 self._in_memory_buffers[topic].append({"key": key, "value": value, "published_at": time.time()})
-            logger.debug(f"[Stream Mock] Event buffered offline to topic '{topic}' with key '{key}'")
+            logger.debug(f"[Offline Buffer] Event buffered offline to topic '{topic}' with key '{key}'")
             return True
 
         if self._producer is None:
@@ -167,8 +167,8 @@ class KafkaEventProducer:
             else:
                 # Kafka-python producer
                 future = self._producer.send(topic=topic, key=key, value=value)
-                if hasattr(future, "add_errback"):
-                    future.add_errback(lambda exc: logger.error(f"Kafka async send error: {exc}"))
+                # Confirm delivery before the worker commits its input offset.
+                future.get(timeout=10)
             return True
         except Exception as exc:
             logger.error(f"Kafka send failure on topic '{topic}': {exc}")

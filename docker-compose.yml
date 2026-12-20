@@ -52,48 +52,7 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  # ── 3. Apache Flink Stream Processing (JobManager) ─────────────────────────
-  flink-jobmanager:
-    image: flink:1.18.1-scala_2.12-java11
-    container_name: detexa_flink_jobmanager
-    command: jobmanager
-    environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        rest.port: 8081
-        state.backend: filesystem
-        state.checkpoints.dir: file:///tmp/checkpoints
-        heartbeat.timeout: 10000
-    ports:
-      - "8081:8081" # Flink Dashboard Web UI
-    networks:
-      - detexa_network
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8081/overview || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    restart: unless-stopped
-
-  # ── 4. Apache Flink Stream Processing (TaskManager) ─────────────────────────
-  flink-taskmanager:
-    image: flink:1.18.1-scala_2.12-java11
-    container_name: detexa_flink_taskmanager
-    command: taskmanager
-    environment:
-      FLINK_PROPERTIES: |
-        jobmanager.rpc.address: flink-jobmanager
-        taskmanager.numberOfTaskSlots: 4
-        taskmanager.memory.process.size: 1024m
-    depends_on:
-      flink-jobmanager:
-        condition: service_healthy
-    networks:
-      - detexa_network
-    restart: unless-stopped
-
-  # ── 5. Database Schema Migration (Dedicated One-Shot Service) ──────────────
+  # ── 3. Database Schema Migration (Dedicated One-Shot Service) ──────────────
   db-migrate:
     build:
       context: ./backend
@@ -107,7 +66,7 @@ services:
       - detexa_network
     restart: "no"
 
-  # ── 6. FastAPI Backend Server (AI Inference & Decision Engine) ────────────
+  # ── 4. FastAPI Backend Server (AI Inference & Decision Engine) ────────────
   backend:
     build:
       context: ./backend
@@ -119,8 +78,6 @@ services:
       REDIS_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_ENABLED: "true"
-      FLINK_JOBMANAGER_HOST: flink-jobmanager
-      FLINK_JOBMANAGER_PORT: 8081
       CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000","http://127.0.0.1:5173","http://127.0.0.1:3000"]'
       SECRET_KEY: ${SECRET_KEY:-detexa_secure_secret_key_placeholder_min_32_chars}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
@@ -131,8 +88,6 @@ services:
       redis:
         condition: service_healthy
       kafka:
-        condition: service_healthy
-      flink-jobmanager:
         condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
@@ -150,32 +105,36 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # ── 7. Apache Flink Real-Time Streaming Worker ────────────────────────────
-  flink-worker:
+  # ── 5. Kafka + Redis Stream Worker (Windowed Velocity & ML Scoring) ────────
+  streaming-worker:
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
-    container_name: detexa_flink_worker
+    container_name: detexa_stream_worker
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:detexa_pass@postgres-local:5432/detexa_db}
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_ENABLED: "true"
-      FLINK_JOBMANAGER_HOST: flink-jobmanager
-      FLINK_JOBMANAGER_PORT: 8081
     depends_on:
       backend:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      flink-jobmanager:
+      redis:
         condition: service_healthy
     volumes:
       - ./backend/app/ml/saved:/app/app/ml/saved:ro
       - backend_logs:/app/logs
     networks:
       - detexa_network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, redis; sys.exit(0 if redis.Redis(host='redis').ping() else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   # ── 8. React + TypeScript Frontend (AI Defense Dashboard) ─────────────────

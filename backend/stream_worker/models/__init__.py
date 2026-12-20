@@ -1,5 +1,5 @@
 """
-flink/models/__init__.py
+stream_worker/models/__init__.py
 ─────────────────────────────────────────────────────────────────────────────
 Export Kafka + Redis stream worker state schemas and data containers.
 """

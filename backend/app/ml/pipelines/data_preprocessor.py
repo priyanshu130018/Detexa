@@ -213,6 +213,16 @@ class IeeeCisDataPreprocessor(BaseEstimator, TransformerMixin):
     - Handles single-row / sparse runtime dicts gracefully without crashing.
     """
 
+    # Older checkpoints used this class via the BankingDataPreprocessor alias.
+    def __setstate__(self, state):
+        if "_feature_names_cache" in state and "_ohe" in state:
+            from .legacy_inference import LegacyBankingTransformer
+            self.__class__ = LegacyBankingTransformer
+            self.__dict__.update(state)
+        else:
+            super().__setstate__(state)
+
+
     def __init__(
         self,
         high_card_cols: Tuple[str, ...] = HIGH_CARDINALITY_COLUMNS,

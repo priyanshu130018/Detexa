@@ -1,7 +1,7 @@
 """
 app/api/v1/endpoints/streaming.py
 ─────────────────────────────────────────────────────────────────────────────
-Real-time Transaction Event Streaming REST API endpoints (Kafka -> Flink -> Postgres).
+Real-time Transaction Event Streaming REST API endpoints (Kafka -> Redis Stream Worker -> Postgres).
 """
 
 from datetime import datetime, timezone
@@ -22,7 +22,7 @@ from app.streaming.event_schemas import (
     TransactionIngestionEvent,
     TransactionPayload,
 )
-from app.streaming.flink_processor import FlinkRealTimeStreamProcessor
+from app.streaming.stream_worker_processor import KafkaRedisStreamProcessor
 from app.streaming.kafka_producer import KafkaEventProducer
 
 router = APIRouter(prefix="/streaming", tags=["Real-Time Streaming Pipeline"])
@@ -51,7 +51,7 @@ class StreamPipelineMetrics(BaseModel):
     response_model=IngestionReceipt,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Ingest Transaction to Kafka Stream (Async)",
-    description="Publishes an idempotent transaction event to the 'detexa.transactions.raw' Kafka topic for asynchronous Flink processing.",
+    description="Publishes an idempotent transaction event to the 'detexa.transactions.raw' Kafka topic for asynchronous Kafka + Redis stream worker processing.",
 )
 def ingest_transaction_stream(
     payload: TransactionPayload,
@@ -92,7 +92,7 @@ def ingest_transaction_stream(
     response_model=ScoredTransactionEvent,
     status_code=status.HTTP_200_OK,
     summary="Process Transaction via Real-Time Pipeline (Sync Roundtrip)",
-    description="Executes the full pipeline in real-time: Ingestion -> Flink Sliding Windows -> XGBoost Scoring -> Decision Engine -> PostgreSQL Persistence -> Kafka Egress.",
+    description="Executes the full pipeline in real-time: Ingestion -> Kafka + Redis Stream Worker -> XGBoost Scoring -> Decision Engine -> PostgreSQL Persistence -> Kafka & Redis Pub/Sub Egress.",
 )
 def process_transaction_sync(
     payload: TransactionPayload,
@@ -121,8 +121,8 @@ def process_transaction_sync(
     producer = KafkaEventProducer.get_instance()
     producer.send_transaction_event(ingestion_event)
 
-    # 2. Process through Flink engine & PostgreSQL sink
-    processor = FlinkRealTimeStreamProcessor.get_instance()
+    # 2. Process through Kafka + Redis stream worker & PostgreSQL sink
+    processor = KafkaRedisStreamProcessor.get_instance()
     return processor.process_transaction_event(ingestion_event, db=db)
 
 

@@ -2,7 +2,7 @@
 backend/tests/e2e/test_realtime_e2e_pipeline.py
 ─────────────────────────────────────────────────────────────────────────────
 Complete real-time end-to-end transaction pipeline test:
-FastAPI / Kafka -> Flink -> Redis Feature Store -> XGBoost -> Decision Engine -> Real-time Broadcast.
+FastAPI / Kafka -> Kafka/Redis worker -> Redis Feature Store -> XGBoost -> Decision Engine -> Real-time Broadcast.
 """
 
 import pytest
@@ -12,7 +12,7 @@ import uuid
 from app.core.config import settings
 from app.ml.models.banking_fraud_model import BankingFraudModel
 from app.decision import get_decision_engine, DecisionContext, DecisionAction
-from app.streaming.flink_processor import SlidingWindowState
+from app.streaming.stream_worker_processor import SlidingWindowState
 
 
 @pytest.mark.e2e
@@ -30,7 +30,7 @@ class TestRealtimeE2EPipeline:
         ip_addr = "192.168.1.100"
         amount = 499.0
 
-        # Step 1: Flink stream window state aggregation
+        # Step 1: Kafka/Redis worker stream window state aggregation
         now = time.time()
         f = self.window_state.record_and_compute(customer_id, amount, "Blinkit India", "IN", device_id, now)
 

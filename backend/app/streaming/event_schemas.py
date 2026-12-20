@@ -1,7 +1,7 @@
 """
 app/streaming/event_schemas.py
 ─────────────────────────────────────────────────────────────────────────────
-Reusable Pydantic v2 schemas for real-time Kafka & Flink event streaming.
+Reusable Pydantic v2 schemas for real-time Kafka + Redis stream worker event streaming.
 Ensures strict idempotency, versioning, and end-to-end type safety for Indian Banking Transactions.
 """
 
@@ -10,7 +10,9 @@ import enum
 from typing import Any, Dict, List, Optional
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.features.shared_features import enrich_indian_display_fields
 
 
 def _utc_now_iso() -> str:
@@ -52,33 +54,58 @@ class TransactionPayload(BaseModel):
     currency: str = Field(default="INR", max_length=10, description="ISO currency code")
     merchant: str = Field(default="Online Merchant", max_length=150)
     category: str = Field(default="Retail", max_length=60)
-    merchant_category: str = Field(default="Retail", max_length=60)
+    merchant_category: Optional[str] = Field(default=None, max_length=60)
     country: str = Field(default="IN", max_length=60)
     device_fingerprint: Optional[str] = Field(None, description="Client hardware/browser fingerprint")
     user_agent: Optional[str] = None
     ip_address: Optional[str] = Field(None, description="Client IPv4/IPv6 address")
 
-    # Indian Banking Transaction Fields
-    account_type: str = Field(default="Savings", description="Savings, Current, Salary, NRI, Fixed Deposit")
-    transaction_type: str = Field(default="UPI", description="UPI, IMPS, NEFT, POS, ATM_Withdrawal, Net_Banking, RTGS, etc.")
-    transaction_direction: str = Field(default="Debit", description="Debit or Credit")
-    account_balance: float = Field(default=50000.0, description="Current account balance in INR")
-    state: str = Field(default="Maharashtra", description="Indian State")
-    credit_score: int = Field(default=650, description="Credit score [300-900]")
-    has_loan: int = Field(default=0, description="1 if loan exists else 0")
-    loan_type: str = Field(default="None", description="Loan type")
-    emi_amount: float = Field(default=0.0, description="Monthly EMI in INR")
-    transaction_status: str = Field(default="Success", description="Success, Failed, Reversed, Pending")
-    channel: str = Field(default="Mobile_App", description="Mobile_App, Web, ATM, POS_Terminal, Branch, API")
-    kyc_status: str = Field(default="Verified", description="Verified, Pending, Expired")
-    transaction_hour: int = Field(default=12, description="Hour of transaction (0-23)")
-    transaction_date: Optional[str] = Field(None, description="Transaction date (YYYY-MM-DD)")
-    transaction_time: Optional[str] = Field(None, description="Transaction time (HH:MM)")
+    # Indian Banking Transaction Fields (nullable in DB schema, optional in payloads)
+    account_type: Optional[str] = Field(default=None, description="Savings, Current, Salary, NRI, Fixed Deposit")
+    transaction_type: Optional[str] = Field(default=None, description="UPI, IMPS, NEFT, POS, ATM_Withdrawal, Net_Banking, RTGS, etc.")
+    payment_mode: Optional[str] = Field(default=None, description="Synthetic Indian display payment mode")
+    city: Optional[str] = Field(default=None, description="Synthetic Indian display city")
+    vpa: Optional[str] = Field(default=None, description="Synthetic Indian display UPI VPA")
+    transaction_direction: Optional[str] = Field(default=None, description="Debit or Credit")
+    account_balance: Optional[float] = Field(default=None, ge=0, description="Current account balance in INR")
+    state: Optional[str] = Field(default=None, description="Indian State")
+    credit_score: Optional[int] = Field(default=None, ge=300, le=900, description="Credit score [300-900]")
+    has_loan: Optional[int] = Field(default=None, description="1 if loan exists else 0")
+    loan_type: Optional[str] = Field(default=None, description="Loan type")
+    emi_amount: Optional[float] = Field(default=None, ge=0, description="Monthly EMI in INR")
+    transaction_status: Optional[str] = Field(default=None, description="Success, Failed, Reversed, Pending")
+    channel: Optional[str] = Field(default=None, description="Mobile_App, Web, ATM, POS_Terminal, Branch, API")
+    kyc_status: Optional[str] = Field(default=None, description="Verified, Pending, Expired")
+    transaction_hour: Optional[int] = Field(default=None, ge=0, le=23, description="Hour of transaction (0-23)")
+    transaction_date: Optional[str] = Field(default=None, description="Transaction date (YYYY-MM-DD)")
+    transaction_time: Optional[str] = Field(default=None, description="Transaction time (HH:MM)")
+
+    # Optional IEEE-CIS Fields
+    TransactionAmt: Optional[float] = Field(default=None, description="IEEE-CIS USD transaction amount")
+    ProductCD: Optional[str] = Field(default=None, description="IEEE-CIS product code")
+    card4: Optional[str] = Field(default=None, description="Card network")
+    card6: Optional[str] = Field(default=None, description="Card category")
+    P_emaildomain: Optional[str] = Field(default=None, description="Purchaser email domain")
+    R_emaildomain: Optional[str] = Field(default=None, description="Recipient email domain")
+    DeviceType: Optional[str] = Field(default=None, description="Device type")
+    DeviceInfo: Optional[str] = Field(default=None, description="Device info")
+
+    model_config = {"extra": "allow"}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_indian_ingest_enrichment(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            enriched = enrich_indian_display_fields(data)
+            if not enriched.get("transaction_ref") and enriched.get("TransactionID") is not None:
+                enriched["transaction_ref"] = str(enriched["TransactionID"])
+            return enriched
+        return data
 
 
 class AggregatedFeatures(BaseModel):
     """
-    Real-time stateful streaming features computed over tumbling and sliding Flink windows.
+    Real-time stateful streaming features computed over sliding Redis windows.
     """
     velocity_1m: int = Field(default=1, description="Transaction count for customer in last 1 minute")
     velocity_5m: int = Field(default=1, description="Transaction count for customer in last 5 minutes")
@@ -100,7 +127,7 @@ class TransactionIngestionEvent(BaseModel):
 
 
 class ScoredTransactionEvent(BaseModel):
-    """Event produced by Flink engine to 'detexa.transactions.scored' topic."""
+    """Event produced by Kafka + Redis stream worker to 'detexa.transactions.scored' topic."""
     header: EventHeader
     payload: TransactionPayload
     streaming_features: AggregatedFeatures

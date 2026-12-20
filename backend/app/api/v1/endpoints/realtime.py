@@ -223,7 +223,7 @@ async def simulate_realtime_event(body: SimulateEventRequest):
     elif body.event_type == "status_change":
         if "status" not in event_data:
             event_data = {
-                "service": "Flink Stream Engine",
+                "service": "Kafka + Redis Stream Worker",
                 "status": "OPTIMAL",
                 "processed_events_per_sec": 4200,
                 "timestamp": datetime.now(timezone.utc).isoformat(),

@@ -7,6 +7,7 @@ Gracefully degrades to safe defaults or no-op if Redis is unreachable or disable
 """
 
 import json
+import time
 from typing import Any, Dict, Optional, Union
 import redis
 from redis.connection import ConnectionPool
@@ -16,6 +17,8 @@ from app.core.logging import logger
 
 _pool: Optional[ConnectionPool] = None
 _redis_client: Optional[redis.Redis] = None
+_last_redis_failure_ts: float = 0.0
+_REDIS_RETRY_COOLDOWN_SEC: float = 10.0
 
 
 def get_redis_pool() -> Optional[ConnectionPool]:
@@ -52,7 +55,7 @@ def get_redis_client() -> Optional[redis.Redis]:
     """
     Returns a pooled Redis client instance with ping verification and automatic reconnection.
     """
-    global _redis_client
+    global _redis_client, _last_redis_failure_ts
     if not settings.redis_enabled:
         return None
 
@@ -67,12 +70,18 @@ def get_redis_client() -> Optional[redis.Redis]:
         except Exception:
             _redis_client = None
 
+    now = time.monotonic()
+    if _last_redis_failure_ts > 0.0 and (now - _last_redis_failure_ts) < _REDIS_RETRY_COOLDOWN_SEC:
+        return None
+
     try:
         client = redis.Redis(connection_pool=pool)
         client.ping()
         _redis_client = client
+        _last_redis_failure_ts = 0.0
         logger.info("Successfully connected to Redis feature store & cache.")
     except Exception as exc:
+        _last_redis_failure_ts = time.monotonic()
         logger.warning(f"Redis connection failed ({exc}). Continuing with safe fallback.")
         _redis_client = None
 
