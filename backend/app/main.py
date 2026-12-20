@@ -186,9 +186,9 @@ def readiness() -> ReadinessResponse:
         logger.error(f"Database readiness check failed: {e}")
 
     try:
-        r = get_redis_client()
-        if r:
-            r.ping()
+        if settings.redis_enabled:
+            r = get_redis_client()
+            redis_ok = r is not None and bool(r.ping())
     except Exception:
         redis_ok = False
 
@@ -201,7 +201,7 @@ def readiness() -> ReadinessResponse:
     except Exception:
         models_ok = False
 
-    overall_status = "ready" if (db_ok and models_ok) else "degraded"
+    overall_status = "ready" if (db_ok and redis_ok and models_ok) else "degraded"
     return ReadinessResponse(
         status=overall_status,
         database="connected" if db_ok else "disconnected",

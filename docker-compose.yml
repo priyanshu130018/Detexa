@@ -2,10 +2,9 @@ services:
   # ── 1. Redis Feature Store & Real-Time Cache ───────────────────────────────
   redis:
     image: redis:7-alpine
-    container_name: detexa_redis
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${DETEXA_REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -19,14 +18,26 @@ services:
     restart: unless-stopped
 
   # ── 2. Apache Kafka (KRaft Mode - Distributed Event Streaming) ─────────────
-  kafka:
+  kafka-volume-init:
     image: apache/kafka:3.7.0
-    container_name: detexa_kafka
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["chown", "1000:1000", "/tmp/kraft-combined-logs"]
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+    restart: "no"
+
+  kafka:
+    depends_on:
+      kafka-volume-init:
+        condition: service_completed_successfully
+    image: apache/kafka:3.7.0
     environment:
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://127.0.0.1:${DETEXA_KAFKA_HOST_PORT:-29092}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -38,8 +49,7 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
     ports:
-      - "9092:9092"
-      - "29092:29092"
+      - "127.0.0.1:${DETEXA_KAFKA_HOST_PORT:-29092}:29092"
     volumes:
       - kafka_data:/tmp/kraft-combined-logs
     networks:
@@ -54,13 +64,14 @@ services:
 
   # ── 3. Database Schema Migration (Dedicated One-Shot Service) ──────────────
   db-migrate:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: detexa_db_migrate
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
+    depends_on:
+      postgres-local:
+        condition: service_healthy
     command: ["alembic", "upgrade", "head"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:detexa_pass@postgres-local:5432/detexa_db}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       SKIP_MIGRATIONS: "true"
     networks:
       - detexa_network
@@ -68,12 +79,12 @@ services:
 
   # ── 4. FastAPI Backend Server (AI Inference & Decision Engine) ────────────
   backend:
+    image: ${COMPOSE_PROJECT_NAME}-backend
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: detexa_backend
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:detexa_pass@postgres-local:5432/detexa_db}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -81,9 +92,9 @@ services:
       CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000","http://127.0.0.1:5173","http://127.0.0.1:3000"]'
       SECRET_KEY: ${SECRET_KEY:-detexa_secure_secret_key_placeholder_min_32_chars}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      SKIP_MIGRATIONS: "false"
+      SKIP_MIGRATIONS: "true"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${DETEXA_API_PORT:-8000}:8000"
     depends_on:
       redis:
         condition: service_healthy
@@ -91,18 +102,10 @@ services:
         condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
-        required: false
-    volumes:
-      - ./backend/app/ml/saved:/app/app/ml/saved:ro
-      - backend_logs:/app/logs
     networks:
       - detexa_network
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # ── 5. Kafka + Redis Stream Worker (Windowed Velocity & ML Scoring) ────────
@@ -110,9 +113,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
-    container_name: detexa_stream_worker
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:detexa_pass@postgres-local:5432/detexa_db}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -124,54 +126,39 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - ./backend/app/ml/saved:/app/app/ml/saved:ro
-      - backend_logs:/app/logs
     networks:
       - detexa_network
-    healthcheck:
-      test: ["CMD", "python", "-c", "import sys, redis; sys.exit(0 if redis.Redis(host='redis').ping() else 1)"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
-  # ── 8. React + TypeScript Frontend (AI Defense Dashboard) ─────────────────
+  # ── 6. React + TypeScript Frontend (AI Defense Dashboard) ─────────────────
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_BASE_URL: http://localhost:8000/api/v1
-    container_name: detexa_frontend
+        VITE_API_BASE_URL: /api/v1
     ports:
-      - "5173:80"
+      - "127.0.0.1:${DETEXA_WEB_PORT:-5173}:80"
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - detexa_network
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/health || exit 1"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
-  # ── Optional: Local PostgreSQL (Profile: local-db) ──────────────────────────
+  # ── 7. Local PostgreSQL ──────────────────────────
   postgres-local:
     image: postgres:16-alpine
-    container_name: detexa_postgres_local
-    profiles:
-      - local-db
     environment:
       POSTGRES_DB: detexa_db
       POSTGRES_USER: detexa_user
-      POSTGRES_PASSWORD: detexa_pass
+      POSTGRES_PASSWORD: ${DETEXA_POSTGRES_PASSWORD:-detexa_pass}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DETEXA_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -189,8 +176,6 @@ volumes:
   redis_data:
     driver: local
   kafka_data:
-    driver: local
-  backend_logs:
     driver: local
   postgres_data:
     driver: local

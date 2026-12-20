@@ -18,6 +18,7 @@ Usage:
 
 import logging
 import os
+from pathlib import Path
 import signal
 import sys
 import time
@@ -120,7 +121,10 @@ class StreamWorkerRunner:
         try:
             self.consumer.start()
             while self.is_running:
-                time.sleep(0.5)
+                heartbeat = os.getenv("WORKER_HEARTBEAT_FILE")
+                if heartbeat and self.consumer.is_polling():
+                    Path(heartbeat).touch()
+                time.sleep(1)
         except KeyboardInterrupt:
             self.stop()
 

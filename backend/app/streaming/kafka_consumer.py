@@ -49,6 +49,7 @@ class KafkaEventConsumer:
         self._redis_client = redis_client
         self._redis_channel = redis_channel
         self._running = False
+        self._last_poll = 0.0
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._consumer = None
@@ -58,6 +59,14 @@ class KafkaEventConsumer:
             if hasattr(self._producer, "get_in_memory_events")
             else 0
         )
+
+    def is_polling(self, max_age: float = 10.0) -> bool:
+        return self._running and self._last_poll > 0 and time.monotonic() - self._last_poll < max_age
+
+    def _record_poll(self):
+        # Kafka clients must only be queried from their consumer thread.
+        if self._consumer.assignment():
+            self._last_poll = time.monotonic()
 
     def start(self):
         """Start consumer background daemon thread."""
@@ -181,6 +190,7 @@ class KafkaEventConsumer:
 
                 while self._running and not self._stop_event.is_set():
                     msg = self._consumer.poll(timeout=1.0)
+                    self._record_poll()
                     if msg is None:
                         continue
                     if msg.error():
@@ -208,6 +218,7 @@ class KafkaEventConsumer:
 
                 while self._running and not self._stop_event.is_set():
                     for msg in self._consumer:
+                        self._record_poll()
                         if not self._running or self._stop_event.is_set():
                             break
                         raw_val = msg.value
@@ -219,7 +230,9 @@ class KafkaEventConsumer:
                             TopicPartition(msg.topic, msg.partition): OffsetAndMetadata(msg.offset + 1, "")
                         })
 
+                    self._record_poll()
         except Exception as exc:
+            self._last_poll = 0.0
             logger.warning(f"Kafka consumer connection error: {exc}. Retrying in 10s...")
             self._stop_event.wait(10.0)
         finally:

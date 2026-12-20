@@ -14,26 +14,15 @@ FROM python:3.11-slim AS runtime
 
 WORKDIR /app
 
-# Install curl for container health monitoring
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy pre-installed packages from builder stage
 COPY --from=builder /install /usr/local
-
-# Copy application source code
 COPY . .
-
-# Ensure directory structure and executable permissions
-RUN mkdir -p /app/logs /app/app/ml/saved && chmod +x /app/entrypoint.sh
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app
-
+RUN mkdir -p /app/logs && chown 10001:10001 /app/logs && chmod 755 /app/entrypoint.sh
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app HOME=/tmp
+USER 10001:10001
 EXPOSE 8000
-
-HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=5 \
-    CMD curl -f http://localhost:8000/health || exit 1
-
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
+    CMD ["python", "-c", "import json,urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=4)); exit(r['status']!='ready')"]
 ENTRYPOINT ["/app/entrypoint.sh"]
