@@ -18,17 +18,36 @@ htmlcov/
 dist/
 build/
 
-# Environment configurations (Keep examples tracked)
+# Local configuration and credentials
 .env
 *.env
+.env.*
 !.env.example
-!backend/.env.example
+secrets/
+credentials.json
+kaggle.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 
-# Datasets and raw CSV files (Never commit datasets to git)
+# Raw datasets and generated arrays
 data/
 *.csv
 *.tsv
 *.parquet
+*.csv.gz
+*.tsv.gz
+*.npy
+*.npz
+*.feather
+
+# Aggregated evaluation reports referenced by the V2 comparison
+!/research/upi/india_v2/validation.csv
+!/research/upi/india_v2/test.csv
+!/research/upi/india_v2/scenarios.csv
 
 # Logs
 logs/
