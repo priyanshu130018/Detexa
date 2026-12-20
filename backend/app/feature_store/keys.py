@@ -62,6 +62,11 @@ class FeatureKeyBuilder:
         return f"{cls.PREFIX}:snap:{user_key}"
 
     @classmethod
+    def idempotency_key(cls, idemp_key: str) -> str:
+        """Key storing idempotency record and cached enriched window metrics."""
+        return f"{cls.PREFIX}:idemp:{idemp_key}"
+
+    @classmethod
     def user_pattern(cls, user_key: str) -> str:
         """Wildcard pattern matching all keys for a given user."""
         return f"{cls.PREFIX}:*:{user_key}"
