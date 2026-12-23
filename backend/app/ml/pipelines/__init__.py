@@ -19,6 +19,7 @@ from app.ml.pipelines.feature_engineering import (
 from app.ml.pipelines.training_pipeline import (
     BankingTrainingPipeline,
     EvaluationMetrics,
+    IeeeCisTrainingPipeline,
     ModelTrainingPipeline,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
     "IeeeCisDataPreprocessor",
     "IeeeCisDatasetLoader",
     "IeeeCisFeatureEngineer",
+    "IeeeCisTrainingPipeline",
     "BankingDataPreprocessor",
     "BankingFeatureEngineer",
     "BankingTrainingPipeline",

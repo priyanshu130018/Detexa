@@ -32,8 +32,8 @@ def train_and_save():
     iso = IsolationForest(n_estimators=100, contamination=0.05, random_state=42)
     iso.fit(X_trans)
 
-    pipeline = BehaviorPipeline(eng, iso)
-    out_path = Path("app/ml/saved/behavior_pipeline.pkl")
+    pipeline = BehaviorPipeline(eng, iso, X_train=X_trans)
+    out_path = Path(__file__).resolve().parent / "saved" / "behavior_pipeline.pkl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, out_path)
     print(f"Saved behavior pipeline to {out_path.resolve()}")

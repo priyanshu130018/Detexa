@@ -1,176 +1,152 @@
 """
 scripts/train_banking_fraud_model.py
 ─────────────────────────────────────────────────────────────────────────────
-Reproducible training script for Detexa Indian Banking Transaction Fraud Detection Model.
-Implements data loading, temporal ordering, zero-leakage feature engineering,
-Stratified K-Fold CV, XGBoost model training, threshold calibration,
-TreeSHAP explainability, and artifact serialization.
+Single-source Kaggle IEEE-CIS training script for Detexa Fraud Detection.
+
+Pipeline:
+1. Load Kaggle IEEE-CIS (train_transaction.csv + train_identity.csv left join
+   on TransactionID), sorted chronologically by (TransactionDT, TransactionID).
+2. Time-based split by TransactionDT (70% Train / 15% Validation / 15% Test),
+   splitting Validation chronologically into Val-Early (early stopping) and
+   Val-Late (decision threshold tuning).
+3. Compute strictly causal (< TransactionDT) per-card sliding-window velocity
+   features (1m / 5m / 15m / 1h / 24h) matching Redis runtime features.
+4. Fit IeeeCisDataPreprocessor strictly on Train (frequency + 5-fold OOF
+   smoothed target encoding + ordinal categorical vocabularies).
+5. Train XGBoost (early stopping on Val-Early) + Isolation Forest (fitted on
+   legitimate train rows only, calibrated min-max on Train).
+6. Tune F1 threshold on Val-Late only, then evaluate ONCE on held-out Test for
+   both XGBoost-only and the 0.8 / 0.2 XGBoost + Isolation Forest blend.
+7. Save pipeline, Isolation Forest artifact, metadata JSONs, and
+   evaluation_results.json under backend/app/ml/saved.
 """
 
-from dataclasses import asdict
-import json
-import os
+import argparse
 from pathlib import Path
 import sys
-import time
+from typing import Any, Dict, Optional
 
-import joblib
-import numpy as np
 import pandas as pd
-from sklearn.metrics import (
-    average_precision_score,
-    classification_report,
-    confusion_matrix,
-    f1_score,
-    precision_recall_curve,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.model_selection import StratifiedKFold, train_test_split
-from sklearn.pipeline import Pipeline
-import xgboost as xgb
 
 # Add backend directory to sys.path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
 
 from app.ml.pipelines.data_preprocessor import (
-    CATEGORICAL_BANKING_FEATURES,
-    NUMERIC_BANKING_FEATURES,
-    BankingDataPreprocessor,
+    IeeeCisDatasetLoader,
+    compute_causal_card_velocity,
+    split_by_transaction_dt,
 )
-from app.ml.pipelines.training_pipeline import BankingTrainingPipeline
+from app.ml.pipelines.training_pipeline import IeeeCisTrainingPipeline
+
+
+def _print_split_table(report: Dict[str, Any]) -> None:
+    counts = report["row_counts"]
+    frauds = report["fraud_counts"]
+    rates = report["fraud_rates"]
+    ranges = report["date_ranges"]
+
+    print("\n[Dataset & Chronological Splits]")
+    print(f"  Source:   {report['dataset']}")
+    print(f"  Strategy: {report['split_strategy']}")
+    print(f"  Features: {report['feature_count']}")
+    print(f"  Overall:  {counts['total']:,} rows | {frauds['overall']:,} fraud ({rates['overall']:.4%}) | {ranges['overall']}")
+    print(f"  Train:    {counts['train']:,} rows ({counts['train_legit_for_if']:,} legit for IF) | {frauds['train']:,} fraud ({rates['train']:.4%}) | {ranges['train']}")
+    print(f"  Val:      {counts['validation']:,} rows [early={counts['val_early']:,}, late={counts['val_late']:,}] | {frauds['validation']:,} fraud ({rates['validation']:.4%}) | {ranges['validation']}")
+    print(f"  Test:     {counts['test']:,} rows | {frauds['test']:,} fraud ({rates['test']:.4%}) | {ranges['test']}")
+
+
+def _print_model_block(title: str, metrics: Dict[str, Any]) -> None:
+    cm = metrics["confusion_matrix_dict"]
+    print(f"\n[{title} — Held-Out Test]")
+    print(f"  ROC-AUC:          {metrics['roc_auc']:.4f}")
+    print(f"  PR-AUC:           {metrics['pr_auc']:.4f}")
+    print(f"  Val Threshold:    {metrics['threshold']:.6f}")
+    print(f"  Precision:        {metrics['precision']:.4f}")
+    print(f"  Recall:           {metrics['recall']:.4f}")
+    print(f"  F1 Score:         {metrics['f1']:.4f}")
+    print(f"  Specificity:      {metrics['specificity']:.4f} (FPR={metrics['fpr']:.4f}, FNR={metrics['fnr']:.4f})")
+    print(f"  Confusion Matrix: TN={cm['tn']:,} | FP={cm['fp']:,} | FN={cm['fn']:,} | TP={cm['tp']:,}")
 
 
 def train_banking_model(
-    csv_path: str = "backend/data/raw/indian_banking_transactions.csv",
-    output_dir: str = "app/ml/saved",
-    model_version: str = "2.0.0",
+    data_dir: Optional[str] = None,
+    output_dir: Optional[str] = None,
+    model_version: str = "3.0.0-ieee-cis",
     random_state: int = 42,
-    test_size: float = 0.15,
-    val_size: float = 0.15,
-):
+    blend_xgb_weight: float = 0.8,
+    blend_if_weight: float = 0.2,
+) -> Dict[str, Any]:
+    resolved_output_dir = Path(output_dir) if output_dir else (BACKEND_DIR / "app" / "ml" / "saved")
+
     print("=" * 80)
-    print(f"DETEXA INDIAN BANKING FRAUD ML TRAINING PIPELINE v{model_version}")
-    print(f"Random State: {random_state} | Test Split: {test_size:.0%} | Val Split: {val_size:.0%}")
+    print(f"DETEXA IEEE-CIS FRAUD TRAINING PIPELINE v{model_version}")
+    print("Split: TransactionDT 70% Train / 15% Val (early/late) / 15% Held-out Test")
     print("=" * 80)
 
-    # 1. Resolve CSV dataset path
-    possible_paths = [
-        Path(csv_path),
-        Path("backend/data/raw/indian_banking_transactions.csv"),
-        Path("data/raw/indian_banking_transactions.csv"),
-        Path(__file__).parent.parent / "data" / "raw" / "indian_banking_transactions.csv",
-        Path(__file__).parent.parent.parent / "backend" / "data" / "raw" / "indian_banking_transactions.csv",
-    ]
-    csv_file = next((p for p in possible_paths if p.exists()), None)
-    if not csv_file:
-        raise FileNotFoundError(f"Indian banking dataset not found in candidate paths: {[str(p) for p in possible_paths]}")
+    # 1. Load IEEE-CIS merged transaction + identity dataset
+    df = IeeeCisDatasetLoader.load_dataset(data_dir=data_dir)
 
-    print(f"\n[1/6] Loading Indian Banking Dataset from: {csv_file}")
-    t0_load = time.perf_counter()
-    df = pd.read_csv(csv_file)
-    n_raw = len(df)
-    print(f"      Loaded {n_raw:,} records with {df.shape[1]} columns in {time.perf_counter() - t0_load:.2f}s.")
+    # 2. Chronological TransactionDT split
+    splits = split_by_transaction_dt(df)
 
-    # 2. Chronological Ordering & Zero-Leakage Feature Engineering
-    print("\n[2/6] Chronological sorting & feature engineering (strictly preventing leakage)...")
-    df['datetime'] = pd.to_datetime(df['transaction_date'] + ' ' + df['transaction_time'])
-    df = df.sort_values(['datetime', 'transaction_id']).reset_index(drop=True)
+    # 3. Strictly causal per-card sliding-window velocity features
+    print("\nComputing causal per-card sliding-window velocity features (< TransactionDT)...")
+    vel_df = compute_causal_card_velocity(df)
+    overlap = [c for c in vel_df.columns if c in df.columns]
+    if overlap:
+        df = df.drop(columns=overlap)
+    df = pd.concat([df, vel_df], axis=1)
 
-    # Calculate expanding historical features strictly prior to current transaction
-    df['cust_txn_count_prior'] = df.groupby('customer_id').cumcount().astype(float)
-    cum_sum = df.groupby('customer_id')['transaction_amount'].cumsum()
-    prior_sum = cum_sum - df['transaction_amount']
-    df['cust_avg_amount_prior'] = np.where(
-        df['cust_txn_count_prior'] > 0,
-        prior_sum / np.maximum(df['cust_txn_count_prior'], 1),
-        df['transaction_amount']
-    )
-    df['cust_amount_diff_from_avg'] = df['transaction_amount'] - df['cust_avg_amount_prior']
-    df['cust_amount_ratio_to_avg'] = df['transaction_amount'] / (df['cust_avg_amount_prior'] + 1.0)
-
-    prev_time = df.groupby('customer_id')['datetime'].shift(1)
-    df['cust_time_since_last_txn_hours'] = ((df['datetime'] - prev_time).dt.total_seconds() / 3600.0).fillna(168.0)
-
-    prev_channel = df.groupby('customer_id')['channel'].shift(1)
-    df['cust_channel_change'] = np.where(prev_channel.isna(), 0.0, (df['channel'] != prev_channel).astype(float))
-
-    prev_type = df.groupby('customer_id')['transaction_type'].shift(1)
-    df['cust_type_change'] = np.where(prev_type.isna(), 0.0, (df['transaction_type'] != prev_type).astype(float))
-
-    target = 'is_fraud'
-    y = df[target].astype(int)
-    X = df.drop(columns=[target, 'datetime'])
-
-    n_neg = int((y == 0).sum())
-    n_pos = int((y == 1).sum())
-    fraud_pct = (n_pos / n_raw) * 100
-    print(f"      Class distribution -> Legit: {n_neg:,} ({100 - fraud_pct:.3f}%), Fraud: {n_pos:,} ({fraud_pct:.3f}%)")
-    print(f"      Class imbalance ratio: {n_neg / n_pos:.2f} : 1")
-
-    # 3. Stratified Train / Validation / Test Split
-    print(f"\n[3/6] Generating Stratified Train/Val/Test Split ({1 - test_size - val_size:.0%}/{val_size:.0%}/{test_size:.0%})...")
-    X_train_full, X_test, y_train_full, y_test = train_test_split(
-        X, y, test_size=test_size, stratify=y, random_state=random_state
-    )
-    val_relative_ratio = val_size / (1.0 - test_size)
-    X_train, X_val, y_train, y_val = train_test_split(
-        X_train_full, y_train_full, test_size=val_relative_ratio, stratify=y_train_full, random_state=random_state
-    )
-    print(f"      Train Set: {len(X_train):,} samples (Fraud: {int(y_train.sum()):,})")
-    print(f"      Val Set:   {len(X_val):,} samples (Fraud: {int(y_val.sum()):,})")
-    print(f"      Test Set:  {len(X_test):,} samples (Fraud: {int(y_test.sum()):,})")
-
-    # 4. Training Pipeline Execution
-    print("\n[4/6] Initializing Banking Training Pipeline & Fitting on Training Data...")
-    pipeline_builder = BankingTrainingPipeline(
-        output_dir=output_dir,
+    # 4. Train XGBoost + Isolation Forest blend & evaluate on held-out Test
+    trainer = IeeeCisTrainingPipeline(
+        output_dir=str(resolved_output_dir),
         model_version=model_version,
         random_state=random_state,
+        blend_xgb_weight=blend_xgb_weight,
+        blend_if_weight=blend_if_weight,
     )
+    _, report = trainer.train_and_evaluate(df, splits)
+    saved = trainer.save_artifacts()
 
-    pipeline, metrics = pipeline_builder.train_and_evaluate(
-        X_train=X_train,
-        y_train=y_train,
-        X_test=X_test,
-        y_test=y_test,
-        X_val=X_val,
-        y_val=y_val,
-    )
+    # 5. Print verified results
+    _print_split_table(report)
+    _print_model_block("XGBoost-Only", report["xgboost_only"])
+    _print_model_block("XGBoost + Isolation Forest (0.8 / 0.2 Blend)", report["xgb_if_blend_80_20"])
 
-    # 5. Threshold Calibration Table Display
-    print("\n[5/6] Threshold Calibration Table:")
-    print(f"{'Threshold':>10} | {'Precision':>10} | {'Recall':>10} | {'F1':>10} | {'FPR':>10} | {'FNR':>10} | {'TP':>6} | {'FP':>6} | {'TN':>6} | {'FN':>6}")
-    print("-" * 105)
-    for row in metrics.threshold_calibration:
-        print(f"{row['threshold']:10.2f} | {row['precision']:10.4f} | {row['recall']:10.4f} | {row['f1']:10.4f} | {row['fpr']:10.4f} | {row['fnr']:10.4f} | {row['tp']:6d} | {row['fp']:6d} | {row['tn']:6d} | {row['fn']:6d}")
+    if_only = report["isolation_forest_only"]
+    cmp_info = report["blend_comparison"]
+    print("\n[Isolation Forest Standalone — Legit Train Fit Only]")
+    print(f"  Test ROC-AUC:     {if_only['test_roc_auc']:.4f}")
+    print(f"  Test PR-AUC:      {if_only['test_pr_auc']:.4f}")
+    print(f"  Train Score Min:  {if_only['train_min_raw_score']:.6f}")
+    print(f"  Train Score Max:  {if_only['train_max_raw_score']:.6f}")
 
-    print("\n" + "=" * 80)
-    print("TEST EVALUATION PERFORMANCE METRICS")
+    print("\n[Blend vs XGBoost-Only Comparison (Held-Out Test)]")
+    print(f"  ROC-AUC Delta:    {cmp_info['roc_auc_delta']:+.4f} (helps={cmp_info['blend_helps_roc_auc']})")
+    print(f"  PR-AUC Delta:     {cmp_info['pr_auc_delta']:+.4f} (helps={cmp_info['blend_helps_pr_auc']})")
+    print(f"  F1 Delta:         {cmp_info['f1_delta']:+.4f} (helps={cmp_info['blend_helps_f1']})")
+    print(f"  Recommended Mode: {report['recommended_model']}")
+
+    print("\n[Saved Artifacts]")
+    for k, v in saved.items():
+        print(f"  {k}: {v}")
     print("=" * 80)
-    print(f"ROC-AUC:                    {metrics.roc_auc:.4f}")
-    print(f"PR-AUC (Average Precision): {metrics.pr_auc:.4f}")
-    print(f"Selected Optimal Threshold: {metrics.optimal_threshold:.2f}")
-    print(f"Precision:                  {metrics.precision:.4f}")
-    print(f"Recall:                     {metrics.recall:.4f}")
-    print(f"F1-Score:                   {metrics.f1:.4f}")
-    print(f"Specificity:                {metrics.specificity:.4f}")
-    print(f"False Positive Rate (FPR):  {metrics.fpr:.4f}")
-    print(f"False Negative Rate (FNR):  {metrics.fnr:.4f}")
-    print(f"Confusion Matrix (TP, TN, FP, FN): TP={metrics.tp}, TN={metrics.tn}, FP={metrics.fp}, FN={metrics.fn}")
 
-    # 6. Artifact Serialization
-    print("\n[6/6] Exporting Production Model Artifacts...")
-    saved_paths = pipeline_builder.save_artifacts("banking_fraud_pipeline.pkl")
-    print(f"      Pipeline: {saved_paths['model_path']}")
-    print(f"      Metadata: {saved_paths['metadata_path']}")
-    print(f"      Features: {saved_paths['feature_metadata_path']}")
-
-    print("\n[SUCCESS] Indian Banking Fraud ML Model Pipeline Trained & Exported Successfully!")
-    return metrics
+    return report
 
 
 if __name__ == "__main__":
-    out = sys.argv[1] if len(sys.argv) > 1 else "app/ml/saved"
-    train_banking_model(output_dir=out)
+    parser = argparse.ArgumentParser(description="Train Detexa IEEE-CIS Fraud Model")
+    parser.add_argument(
+        "--data-dir",
+        default=None,
+        help="Directory containing train_transaction.csv and train_identity.csv",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Artifact output directory (defaults to backend/app/ml/saved)",
+    )
+    args = parser.parse_args()
+    train_banking_model(data_dir=args.data_dir, output_dir=args.output_dir)

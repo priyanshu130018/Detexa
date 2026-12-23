@@ -20,12 +20,43 @@ from app.core.logging import logger
 
 class BehaviorPipeline:
     """Class wrapper saved inside behavior_pipeline.pkl."""
-    def __init__(self, eng, model):
+
+    def __init__(
+        self,
+        eng,
+        model,
+        X_train: Optional[np.ndarray] = None,
+        percentiles: Tuple[float, float] = (1.0, 99.9),
+    ):
         self.eng = eng
         self.model = model
+        self.score_lo: float = 0.35
+        self.score_hi: float = 0.75
+        if X_train is not None:
+            self.fit_calibration(X_train, percentiles=percentiles)
+
+    def fit_calibration(
+        self,
+        X_train: np.ndarray,
+        percentiles: Tuple[float, float] = (1.0, 99.9),
+    ) -> "BehaviorPipeline":
+        """Store fit-time (lo, hi) percentiles of raw = -score_samples(X)."""
+        raw_train = -self.model.score_samples(X_train)
+        lo, hi = np.percentile(raw_train, list(percentiles))
+        self.score_lo = float(lo)
+        self.score_hi = float(hi)
+        return self
 
     def score_samples(self, df_raw):
         return self.model.score_samples(self.eng.transform(df_raw))
+
+    def score_anomaly(self, df_raw) -> np.ndarray:
+        """Return clipped anomaly score in [0, 1] where higher means more anomalous."""
+        raw = -self.score_samples(df_raw)
+        lo = float(getattr(self, "score_lo", 0.35))
+        hi = float(getattr(self, "score_hi", 0.75))
+        denom = max(hi - lo, 1e-9)
+        return np.clip((raw - lo) / denom, 0.0, 1.0)
 
 
 class BehaviorAnomalyModel:
@@ -102,8 +133,14 @@ class BehaviorAnomalyModel:
         df = self._payload_to_df(payload)
 
         try:
-            raw = self._pipeline.score_samples(df)[0]
-            score = float(np.clip(1.0 + raw, 0.0, 1.0))
+            if hasattr(self._pipeline, "score_anomaly"):
+                score = float(self._pipeline.score_anomaly(df)[0])
+            else:
+                raw = float(-self._pipeline.score_samples(df)[0])
+                lo = float(getattr(self._pipeline, "score_lo", 0.35))
+                hi = float(getattr(self._pipeline, "score_hi", 0.75))
+                denom = max(hi - lo, 1e-9)
+                score = float(np.clip((raw - lo) / denom, 0.0, 1.0))
         except Exception as exc:
             logger.error(f"Behavior prediction error: {exc}")
             score = 0.0

@@ -6,11 +6,12 @@ High-Performance Low-Latency Fraud Inference Service for Indian Banking Transact
 Design Principles:
 1. Model Loaded Once: Caches banking fraud pipeline and native XGBoost Booster in memory.
 2. Feature Validation: Sanitizes, validates boundaries, and imputes Indian banking defaults safely.
-3. Sub-Millisecond Execution: Utilizes XGBoost Booster inplace prediction (<0.5ms).
-4. Safe Failure Handling: Catches corrupted inputs and returns calibrated fallback scores without crashing.
+3. Uses XGBoost Booster inplace prediction.
+4. Rejects schema mismatches and propagates scoring failures.
 5. Zero Training-Serving Skew: Interoperates with the Unified Feature Building Layer.
 """
 
+import json
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -29,6 +30,12 @@ from app.core.config import settings
 from app.core.logging import logger
 from app.features.builder import UnifiedFraudFeatureBuilder
 from app.features.schema import CANONICAL_FEATURE_NAMES, FEATURE_DEFAULT_MAP
+from app.features.shared_features import (
+    build_runtime_causal_features,
+    extract_hour_of_day,
+    extract_ieee_cis_raw_fields,
+    validate_feature_alignment,
+)
 from app.ml.inference.schemas import LowLatencyInferenceResult, ValidationResult
 
 try:
@@ -45,10 +52,11 @@ class FraudInferenceService:
     Loads models once at initialization and serves high-throughput predictions.
     """
 
-    MODEL_VERSION = "2.0.0"
+    MODEL_VERSION = "3.0.0-ieee-cis"
     _instance: Optional["FraudInferenceService"] = None
 
     def __init__(self, model_dir: Optional[str] = None):
+        self._explicit_dir = model_dir is not None
         self.model_dir = Path(model_dir or settings.model_path)
         self._pipeline = None
         self._preprocessor = None
@@ -57,6 +65,7 @@ class FraudInferenceService:
         self._active_engine = "simulated"
         self._is_loaded = False
         self._feature_names: List[str] = []
+        self._expected_feature_names: List[str] = []
         self._load_engine()
 
     @classmethod
@@ -68,7 +77,7 @@ class FraudInferenceService:
 
     def _load_engine(self):
         """Loads and initializes all accelerated inference engines once."""
-        possible_dirs = [
+        possible_dirs = [self.model_dir] if self._explicit_dir else [
             self.model_dir,
             Path("app/ml/saved"),
             Path("backend/app/ml/saved"),
@@ -77,8 +86,7 @@ class FraudInferenceService:
 
         found_dir = next((d for d in possible_dirs if d.exists()), None)
         if not found_dir:
-            logger.warning("Model directory not found; using calibrated fallback inference.")
-            return
+            raise FileNotFoundError(self.model_dir)
 
         # ── 1. Check for ONNX Model & Initialize ONNX Runtime Session ────────
         onnx_file = found_dir / "banking_fraud_model.onnx"
@@ -93,7 +101,6 @@ class FraudInferenceService:
                     providers=["CPUExecutionProvider"],
                 )
                 self._active_engine = "onnx_runtime"
-                self._is_loaded = True
                 logger.info(f"Initialized ONNX Runtime inference session from {onnx_file}")
             except Exception as exc:
                 logger.warning(f"Failed to load ONNX model ({exc}); falling back to XGBoost Booster.")
@@ -106,27 +113,56 @@ class FraudInferenceService:
         if not pipeline_file.exists():
             pipeline_file = found_dir / "banking_fraud_pipeline.pkl"
 
-        if pipeline_file.exists():
-            try:
-                self._pipeline = joblib.load(pipeline_file)
-                self._preprocessor = self._pipeline.named_steps.get("preprocessor")
-                clf = self._pipeline.named_steps.get("classifier")
+        if not pipeline_file.exists():
+            raise FileNotFoundError(pipeline_file)
+        try:
+            self._pipeline = joblib.load(pipeline_file)
+            self._preprocessor = self._pipeline.named_steps.get("preprocessor")
+            clf = self._pipeline.named_steps.get("classifier")
 
-                if clf is not None and hasattr(clf, "get_booster"):
-                    self._booster = clf.get_booster()
-                    if self._onnx_session is None:
-                        self._active_engine = "xgboost_booster_inplace"
-                    logger.info("Extracted native C++ XGBoost Booster for sub-millisecond inplace prediction.")
-                elif self._onnx_session is None:
-                    self._active_engine = "sklearn_pipeline"
+            if self._preprocessor is None or clf is None:
+                raise ValueError("Saved pipeline requires preprocessor and classifier steps")
+            if hasattr(clf, "get_booster"):
+                self._booster = clf.get_booster()
+                if self._onnx_session is None:
+                    self._active_engine = "xgboost_booster_inplace"
+                logger.info("Extracted native C++ XGBoost Booster for sub-millisecond inplace prediction.")
+            elif self._onnx_session is None:
+                self._active_engine = "sklearn_pipeline"
 
-                if self._preprocessor is not None and hasattr(self._preprocessor, "get_feature_names_out"):
-                    self._feature_names = self._preprocessor.get_feature_names_out()
+            if self._preprocessor is not None and hasattr(self._preprocessor, "get_feature_names_out"):
+                self._feature_names = list(self._preprocessor.get_feature_names_out())
 
-                self._is_loaded = True
-                logger.info(f"Loaded Indian banking ML inference pipeline from {pipeline_file} (Active Engine: {self._active_engine})")
-            except Exception as exc:
-                logger.error(f"Failed to load pipeline artifact: {exc}")
+            expected = getattr(self._pipeline, "expected_feature_names_", None)
+            meta_file = found_dir / "feature_metadata.json"
+            if meta_file.exists():
+                meta_payload = json.loads(meta_file.read_text(encoding="utf-8"))
+                for key in ("expected_feature_names", "feature_names"):
+                    names = meta_payload.get(key)
+                    if names:
+                        if expected:
+                            validate_feature_alignment(names, expected)
+                        expected = names
+            if not expected and self._feature_names:
+                expected = list(self._feature_names)
+
+            if expected:
+                self._expected_feature_names = list(expected)
+                if self._feature_names:
+                    validate_feature_alignment(
+                        self._feature_names, self._expected_feature_names,
+                        matrix_width=self._booster.num_features() if self._booster is not None else None,
+                    )
+                booster_names = getattr(self._booster, "feature_names", None) if self._booster is not None else None
+                if booster_names:
+                    validate_feature_alignment(list(booster_names), self._expected_feature_names)
+
+            self._is_loaded = True
+            logger.info(f"Loaded Indian banking ML inference pipeline from {pipeline_file} (Active Engine: {self._active_engine})")
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Cannot load pipeline {pipeline_file}") from exc
 
     # ── Feature Validation ───────────────────────────────────────────────────
 
@@ -135,13 +171,16 @@ class FraudInferenceService:
         Validates Indian banking input features:
         - Checks for missing or non-finite values (NaN / Inf)
         - Enforces reasonable boundaries
-        - Imputes safe defaults
+        - Imputes safe defaults without throwing TypeError on None
+        - Extracts and passes real-time streaming velocity metrics and customer historical features
         """
         warnings: List[str] = []
         sanitized: Dict[str, Any] = {}
 
         # 1. Amount validation
-        raw_amt = payload.get("transaction_amount", payload.get("amount", payload.get("Amount", 0.0)))
+        raw_amt = payload.get("transaction_amount")
+        if raw_amt is None:
+            raw_amt = payload.get("amount", payload.get("Amount", 0.0))
         try:
             amt = float(raw_amt)
             if np.isnan(amt) or np.isinf(amt) or amt < 0:
@@ -154,7 +193,9 @@ class FraudInferenceService:
         sanitized["amount"] = amt
 
         # 2. Account Balance validation
-        raw_bal = payload.get("account_balance", payload.get("balance", 50000.0))
+        raw_bal = payload.get("account_balance")
+        if raw_bal is None:
+            raw_bal = payload.get("balance", 50000.0)
         try:
             bal = float(raw_bal)
             if np.isnan(bal) or np.isinf(bal) or bal < 0:
@@ -164,7 +205,9 @@ class FraudInferenceService:
         sanitized["account_balance"] = bal
 
         # 3. Credit score validation
-        raw_credit = payload.get("credit_score", 650)
+        raw_credit = payload.get("credit_score")
+        if raw_credit is None:
+            raw_credit = 650
         try:
             credit = int(raw_credit)
             credit = max(300, min(900, credit))
@@ -173,41 +216,130 @@ class FraudInferenceService:
         sanitized["credit_score"] = credit
 
         # 4. EMI & Loan validation
-        sanitized["has_loan"] = int(payload.get("has_loan", 0))
+        raw_has_loan = payload.get("has_loan")
+        if raw_has_loan is None:
+            has_loan_val = 0
+        elif isinstance(raw_has_loan, bool):
+            has_loan_val = 1 if raw_has_loan else 0
+        else:
+            try:
+                has_loan_val = int(raw_has_loan)
+            except (ValueError, TypeError):
+                has_loan_val = 0
+        sanitized["has_loan"] = has_loan_val
+
+        raw_emi = payload.get("emi_amount")
+        if raw_emi is None:
+            raw_emi = 0.0
         try:
-            emi = float(payload.get("emi_amount", 0.0))
+            emi = float(raw_emi)
             if np.isnan(emi) or np.isinf(emi) or emi < 0:
                 emi = 0.0
         except (ValueError, TypeError):
             emi = 0.0
         sanitized["emi_amount"] = emi
-        sanitized["loan_type"] = str(payload.get("loan_type", "None"))
+        sanitized["loan_type"] = str(payload.get("loan_type") or "None")
 
-        # 5. Categoricals
-        sanitized["account_type"] = str(payload.get("account_type", "Savings"))
-        sanitized["transaction_type"] = str(payload.get("transaction_type", "UPI"))
-        sanitized["transaction_direction"] = str(payload.get("transaction_direction", "Debit"))
-        sanitized["merchant_category"] = str(payload.get("merchant_category", payload.get("category", "Retail")))
-        sanitized["state"] = str(payload.get("state", "Maharashtra"))
-        sanitized["channel"] = str(payload.get("channel", "Mobile_App"))
-        sanitized["kyc_status"] = str(payload.get("kyc_status", "Verified"))
-        sanitized["transaction_status"] = str(payload.get("transaction_status", "Success"))
+        # 5. Categoricals (Legitimate authorization-time features only)
+        sanitized["account_type"] = str(payload.get("account_type") or "Savings")
+        sanitized["transaction_type"] = str(payload.get("transaction_type") or "UPI")
+        sanitized["transaction_direction"] = str(payload.get("transaction_direction") or "Debit")
+        sanitized["merchant_category"] = str(payload.get("merchant_category") or payload.get("category") or "Retail")
+        sanitized["state"] = str(payload.get("state") or "Maharashtra")
+        sanitized["channel"] = str(payload.get("channel") or "Mobile_App")
+        sanitized["kyc_status"] = str(payload.get("kyc_status") or "Verified")
 
-        # 6. Temporal values
-        hour = payload.get("transaction_hour", payload.get("hour_of_day", 12))
-        try:
-            sanitized["transaction_hour"] = int(hour) % 24
-        except (ValueError, TypeError):
-            sanitized["transaction_hour"] = 12
+        # 6. Temporal values (preserve fractional hour parity with training's TransactionDT)
+        sanitized["transaction_hour"] = extract_hour_of_day(payload, timestamp=payload.get("timestamp"))
 
-        if "transaction_date" in payload:
+        if "transaction_date" in payload and payload["transaction_date"] is not None:
             sanitized["transaction_date"] = str(payload["transaction_date"])
-        if "transaction_time" in payload:
+        if "transaction_time" in payload and payload["transaction_time"] is not None:
             sanitized["transaction_time"] = str(payload["transaction_time"])
-        if "customer_id" in payload:
+        if "customer_id" in payload and payload["customer_id"] is not None:
             sanitized["customer_id"] = str(payload["customer_id"])
-        if "transaction_id" in payload:
+        elif "user_id" in payload and payload["user_id"] is not None:
+            sanitized["customer_id"] = str(payload["user_id"])
+        if "transaction_id" in payload and payload["transaction_id"] is not None:
             sanitized["transaction_id"] = str(payload["transaction_id"])
+        if "timestamp" in payload and payload["timestamp"] is not None:
+            try:
+                sanitized["timestamp"] = float(payload["timestamp"])
+            except (ValueError, TypeError):
+                pass
+        if "TransactionDT" in payload and payload["TransactionDT"] is not None:
+            try:
+                sanitized["TransactionDT"] = float(payload["TransactionDT"])
+            except (ValueError, TypeError):
+                pass
+
+        # Preserve raw IEEE-CIS attributes so streaming & API payloads match training columns
+        sanitized.update(extract_ieee_cis_raw_fields(payload))
+
+        # 7. Real-Time Streaming Velocity & Window Metrics (shared module + unified cold-start)
+        pass_through_keys = (
+            "velocity_1m",
+            "velocity_5m",
+            "velocity_15m",
+            "velocity_1h",
+            "velocity_24h",
+            "prior_v1m",
+            "prior_v5m",
+            "prior_v15m",
+            "prior_v1h",
+            "prior_v24h",
+            "prior_txn_count",
+            "prior_avg_amount",
+            "rolling_amount_1h",
+            "avg_amount_1h",
+            "max_amount_1h",
+            "rolling_amount_24h",
+            "avg_amount_24h",
+            "amount_deviation_ratio",
+            "seconds_since_last_txn",
+            "cust_txn_count_prior",
+            "cust_avg_amount_prior",
+            "cust_amount_diff_from_avg",
+            "cust_amount_ratio_to_avg",
+            "cust_time_since_last_txn_hours",
+        )
+        for k in pass_through_keys:
+            if k in payload and payload[k] is not None:
+                try:
+                    sanitized[k] = float(payload[k])
+                except (ValueError, TypeError):
+                    pass
+
+        causal = build_runtime_causal_features(sanitized, timestamp=sanitized.get("timestamp"))
+        for k, v in causal.items():
+            if k == "cust_amount_ratio_to_avg" and "amount_deviation_ratio" in sanitized and "TransactionAmt" not in payload and "cust_amount_ratio_to_avg" not in payload:
+                sanitized[k] = sanitized["amount_deviation_ratio"]
+            elif k == "cust_amount_diff_from_avg" and "cust_amount_diff_from_avg" in payload and payload["cust_amount_diff_from_avg"] is not None:
+                pass
+            elif k not in (
+                "velocity_1m", "velocity_5m", "velocity_15m", "velocity_1h", "velocity_24h",
+                "rolling_amount_1h", "avg_amount_1h", "max_amount_1h",
+                "rolling_amount_24h", "avg_amount_24h", "amount_deviation_ratio",
+            ) or k not in sanitized:
+                sanitized[k] = v
+
+        if "cust_channel_change" in payload and payload["cust_channel_change"] is not None:
+            try:
+                sanitized["cust_channel_change"] = float(payload["cust_channel_change"])
+            except (ValueError, TypeError):
+                sanitized["cust_channel_change"] = 0.0
+        elif payload.get("channel_changed") or payload.get("device_changed"):
+            sanitized["cust_channel_change"] = 1.0
+        else:
+            sanitized["cust_channel_change"] = 0.0
+
+        if "cust_type_change" in payload and payload["cust_type_change"] is not None:
+            try:
+                sanitized["cust_type_change"] = float(payload["cust_type_change"])
+            except (ValueError, TypeError):
+                sanitized["cust_type_change"] = 0.0
+        else:
+            sanitized["cust_type_change"] = 0.0
 
         return ValidationResult(
             is_valid=(len(warnings) == 0),
@@ -225,59 +357,85 @@ class FraudInferenceService:
     ) -> LowLatencyInferenceResult:
         """
         Executes fast, validated inference on a single banking transaction event.
-        Guarantees response in <1.0ms without throwing unhandled exceptions.
+        Raises on invalid model output or prediction failures.
         """
         t0 = time.perf_counter()
 
         # Step 1: Feature Validation & Sanitization
         val_res = self.validate_features(payload)
-        df_input = pd.DataFrame([val_res.sanitized_features])
 
-        # Step 2: Low-Latency Inference Execution
-        fraud_prob = 0.05
+        # Step 2: Unified Multi-Source Feature Extraction (Banking + Redis + Neo4j)
+        try:
+            unified_vector = UnifiedFraudFeatureBuilder.build_realtime_vector(
+                payload=val_res.sanitized_features,
+                redis_features=redis_features,
+                graph_features=graph_features,
+                timestamp=val_res.sanitized_features.get("timestamp"),
+            )
+            df_input = unified_vector.to_dataframe(include_context=True)
+        except Exception as build_exc:
+            logger.warning(f"UnifiedFeatureBuilder error ({build_exc}); using sanitized input.")
+            df_input = pd.DataFrame([val_res.sanitized_features])
+
+        # Step 3: Low-Latency Inference Execution
+        fraud_prob = float("nan")
         engine_used = self._active_engine
+        X_transformed: Optional[np.ndarray] = None
 
         try:
             # Engine 1: ONNX Runtime
             if self._onnx_session is not None and self._preprocessor is not None:
                 engine_used = "onnx_runtime"
                 input_name = self._onnx_session.get_inputs()[0].name
-                arr_input = self._preprocessor.transform(df_input).astype(np.float32)
-                ort_outs = self._onnx_session.run(None, {input_name: arr_input})
+                X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
+                if self._expected_feature_names:
+                    validate_feature_alignment(
+                        self._preprocessor.get_feature_names_out(),
+                        self._expected_feature_names,
+                        matrix_width=X_transformed.shape[1],
+                    )
+                ort_outs = self._onnx_session.run(None, {input_name: X_transformed})
                 if len(ort_outs) > 1 and isinstance(ort_outs[1], list):
-                    fraud_prob = float(ort_outs[1][0].get(1, 0.05))
-                elif len(ort_outs) > 0 and hasattr(ort_outs[0], "shape"):
-                    out_arr = ort_outs[0]
-                    fraud_prob = float(out_arr[0][1]) if out_arr.shape[-1] > 1 else float(out_arr[0][0])
+                    fraud_prob = float(ort_outs[1][0][1])
+                else:
+                    out_arr = ort_outs[-1]
+                    fraud_prob = float(out_arr[0, 1])
 
             # Engine 2: Native C++ XGBoost Booster Inplace Predict (<0.4ms)
             elif self._booster is not None and self._preprocessor is not None:
                 engine_used = "xgboost_booster_inplace"
                 X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
+                if self._expected_feature_names:
+                    validate_feature_alignment(
+                        self._preprocessor.get_feature_names_out(),
+                        self._expected_feature_names,
+                        matrix_width=X_transformed.shape[1],
+                    )
                 preds = self._booster.inplace_predict(X_transformed)
                 fraud_prob = float(preds[0]) if len(preds.shape) == 1 else float(preds[0, 1])
 
             # Engine 3: Standard Scikit-Learn Pipeline
             elif self._pipeline is not None:
                 engine_used = "sklearn_pipeline"
+                if self._preprocessor is not None and self._expected_feature_names:
+                    X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
+                    validate_feature_alignment(
+                        self._preprocessor.get_feature_names_out(),
+                        self._expected_feature_names,
+                        matrix_width=X_transformed.shape[1],
+                    )
                 probas = self._pipeline.predict_proba(df_input)[:, 1]
                 fraud_prob = float(probas[0])
 
-            # Engine 4: Calibrated Fallback (when model artifact missing)
             else:
-                engine_used = "fallback_heuristic"
-                amt = val_res.sanitized_features.get("transaction_amount", 0.0)
-                bal = max(val_res.sanitized_features.get("account_balance", 50000.0), 1.0)
-                ratio = amt / bal
-                hour = val_res.sanitized_features.get("transaction_hour", 12)
-                is_night = 1.0 if (hour < 6 or hour >= 22) else 0.0
-                fraud_prob = min(0.95, 0.008 + (ratio * 0.05) + (is_night * 0.03))
+                raise RuntimeError("No trained inference engine available")
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Inference failed using {engine_used}") from exc
 
-        except Exception as pred_exc:
-            logger.error(f"Inference prediction error ({engine_used}): {pred_exc}. Using safe baseline.")
-            fraud_prob = 0.05
-            engine_used = "safe_fallback_error_recovery"
-
+        if not np.isfinite(fraud_prob):
+            raise ValueError("Non-finite model prediction")
         fraud_prob = float(np.clip(fraud_prob, 0.0, 1.0))
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -295,8 +453,8 @@ class FraudInferenceService:
             risk_level = "Low"
             decision = "ALLOW"
 
-        # Step 4: TreeSHAP Feature Drivers
-        shap_drivers = self._extract_top_drivers(df_input, fraud_prob)
+        # Step 4: TreeSHAP Feature Drivers (reusing transformed feature array for <10ms execution)
+        shap_drivers = self._extract_top_drivers(df_input, fraud_prob, X_transformed=X_transformed)
 
         return LowLatencyInferenceResult(
             fraud_probability=fraud_prob,
@@ -315,13 +473,15 @@ class FraudInferenceService:
         self,
         df_input: pd.DataFrame,
         fraud_prob: float,
+        X_transformed: Optional[np.ndarray] = None,
     ) -> List[Dict[str, Any]]:
-        """Extracts top predictive feature drivers based on TreeSHAP contributions."""
+        """Extracts top predictive feature drivers based on genuine TreeSHAP contributions."""
         try:
             if self._booster is not None and self._preprocessor is not None:
-                X_trans = self._preprocessor.transform(df_input)
-                feat_names = self._feature_names or [f"f_{j}" for j in range(X_trans.shape[1])]
-                dmat = xgb.DMatrix(X_trans, feature_names=feat_names)
+                if X_transformed is None:
+                    X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
+                feat_names = list(self._expected_feature_names or self._feature_names or [f"f_{j}" for j in range(X_transformed.shape[1])])
+                dmat = xgb.DMatrix(X_transformed, feature_names=feat_names)
                 contribs = self._booster.predict(dmat, pred_contribs=True)
                 values = contribs[0, :-1]
 

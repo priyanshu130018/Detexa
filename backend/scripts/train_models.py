@@ -57,7 +57,7 @@ def train_behavior_model(output_dir: Path):
     )
     clf.fit(X)
 
-    pipeline = BehaviorPipeline(feature_eng, clf)
+    pipeline = BehaviorPipeline(feature_eng, clf, X_train=X)
     output_dir.mkdir(parents=True, exist_ok=True)
     save_path = output_dir / "behavior_pipeline.pkl"
     joblib.dump(pipeline, save_path)
@@ -65,15 +65,19 @@ def train_behavior_model(output_dir: Path):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train Detexa ML models")
-    parser.add_argument("--data", default="backend/data/raw/indian_banking_transactions.csv", help="Path to dataset")
+    parser = argparse.ArgumentParser(description="Train Detexa ML models (IEEE-CIS + Behavioral Anomaly)")
+    parser.add_argument(
+        "--data-dir",
+        default=None,
+        help="Directory containing Kaggle IEEE-CIS train_transaction.csv and train_identity.csv",
+    )
     args = parser.parse_args()
 
     out_dir = Path(__file__).parent.parent / "app" / "ml" / "saved"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Train Indian Banking Fraud Model
-    train_banking_model(csv_path=args.data, output_dir=str(out_dir))
+    # 1. Train IEEE-CIS Fraud Model (XGBoost + Isolation Forest blend)
+    train_banking_model(data_dir=args.data_dir, output_dir=str(out_dir))
 
     # 2. Train Behavioral Anomaly Model
     train_behavior_model(out_dir)

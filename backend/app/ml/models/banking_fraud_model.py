@@ -26,6 +26,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module=r"xgboost(\..*)?"
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.features.shared_features import validate_feature_alignment
 
 try:
     import shap
@@ -35,7 +36,7 @@ except ImportError:
 
 
 class BankingFraudModel:
-    MODEL_VERSION = "2.0.0"
+    MODEL_VERSION = "3.0.0-ieee-cis"
     _instance: Optional["BankingFraudModel"] = None
 
     def __init__(self):
@@ -45,6 +46,7 @@ class BankingFraudModel:
         self._explainer = None
         self._loaded = False
         self._feature_names = []
+        self._expected_feature_names = []
 
     @classmethod
     def get_instance(cls) -> "BankingFraudModel":
@@ -81,7 +83,25 @@ class BankingFraudModel:
                 self._booster = clf.get_booster()
 
             if self._preprocessor is not None and hasattr(self._preprocessor, "get_feature_names_out"):
-                self._feature_names = self._preprocessor.get_feature_names_out()
+                self._feature_names = list(self._preprocessor.get_feature_names_out())
+
+            expected = getattr(self._pipeline, "expected_feature_names_", None)
+            meta_file = pipeline_path.parent / "feature_metadata.json"
+            if not expected and meta_file.exists():
+                try:
+                    meta_payload = json.loads(meta_file.read_text(encoding="utf-8"))
+                    expected = meta_payload.get("expected_feature_names") or meta_payload.get("feature_names")
+                except Exception:
+                    expected = None
+            if not expected and self._feature_names:
+                expected = list(self._feature_names)
+            if expected:
+                self._expected_feature_names = list(expected)
+                if self._feature_names:
+                    validate_feature_alignment(self._feature_names, self._expected_feature_names)
+                booster_names = getattr(self._booster, "feature_names", None) if self._booster is not None else None
+                if booster_names:
+                    validate_feature_alignment(list(booster_names), self._expected_feature_names)
 
             if SHAP_AVAILABLE and clf is not None:
                 try:
@@ -92,17 +112,29 @@ class BankingFraudModel:
 
             self._loaded = True
             logger.info(f"Banking fraud pipeline loaded successfully from {pipeline_path}")
+        except ValueError:
+            self._loaded = False
+            raise
         except Exception as exc:
             logger.error(f"Failed to load banking fraud pipeline: {exc}")
             self._loaded = False
 
-    def predict(self, payload: Dict[str, Any]) -> Tuple[float, Optional[List[Dict[str, Any]]]]:
+    def predict(
+        self,
+        payload: Dict[str, Any],
+        redis_features: Optional[Any] = None,
+        graph_features: Optional[Any] = None,
+    ) -> Tuple[float, Optional[List[Dict[str, Any]]]]:
         """
         Run low-latency inference on a single banking transaction payload.
         Returns: (fraud_score: float [0, 1], shap_top_features: list[dict] | None)
         """
         from app.ml.inference import get_inference_service
-        res = get_inference_service().predict(payload)
+        res = get_inference_service().predict(
+            payload,
+            redis_features=redis_features,
+            graph_features=graph_features,
+        )
         return res.fraud_probability, res.shap_drivers
 
     def predict_batch(self, payloads: List[Dict[str, Any]]) -> List[Tuple[float, Optional[List[Dict[str, Any]]]]]:
@@ -110,16 +142,27 @@ class BankingFraudModel:
         if not payloads:
             return []
         if not self._loaded or self._pipeline is None:
-            return [(0.05, None) for _ in payloads]
+            raise RuntimeError("Batch prediction requires a loaded pipeline")
 
         df = pd.DataFrame(payloads)
 
         try:
+            if self._preprocessor is not None and self._expected_feature_names:
+                X_trans = self._preprocessor.transform(df)
+                validate_feature_alignment(
+                    self._preprocessor.get_feature_names_out(),
+                    self._expected_feature_names,
+                    matrix_width=X_trans.shape[1],
+                )
             probas = self._pipeline.predict_proba(df)[:, 1]
+            if not np.isfinite(probas).all():
+                raise ValueError("Non-finite batch predictions")
             scores = [float(np.clip(p, 0.0, 1.0)) for p in probas]
+        except ValueError:
+            raise
         except Exception as exc:
             logger.error(f"Batch prediction error: {exc}")
-            scores = [0.05] * len(payloads)
+            raise RuntimeError("Batch prediction failed") from exc
 
         results = []
         for i, score in enumerate(scores):
