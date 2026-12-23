@@ -39,6 +39,7 @@ from app.ml.pipelines.data_preprocessor import (
     IeeeCisDataPreprocessor,
     format_dt_range,
 )
+from app.ml.drift import build_drift_baseline, save_drift_baseline
 from app.ml.thresholding import compute_three_tier_thresholds, evaluate_fixed_thresholds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -208,6 +209,7 @@ class IeeeCisTrainingPipeline:
         self.metrics: Optional[EvaluationMetrics] = None
         self.report_payload: Dict[str, Any] = {}
         self.optimal_threshold: float = 0.50
+        self.drift_baseline: Optional[Dict[str, Any]] = None
 
     def train_and_evaluate(
         self,
@@ -297,6 +299,21 @@ class IeeeCisTrainingPipeline:
         if_train_sec = round(time.perf_counter() - t_if, 2)
 
         # 4. Predict on Validation-Late (for threshold tuning) and Holdout Test (for reporting)
+        # Compare like with like. The fitting matrix uses out-of-fold target
+        # encodings, whereas the deployed model uses the frozen mappings.
+        reference = self.preprocessor.transform(df.iloc[train_idx])
+        xgb_train_probs = self.xgb_clf.predict_proba(reference)[:, 1].astype(np.float64)
+        self.drift_baseline = build_drift_baseline(
+            X_train=reference,
+            feature_names=feature_names,
+            train_scores=xgb_train_probs,
+            booster=self.xgb_clf.get_booster(),
+            model_version=self.model_version,
+            top_k=10,
+            include_payment_features=True,
+        )
+
+        del reference
         xgb_val_late = self.xgb_clf.predict_proba(X_val_late)[:, 1].astype(np.float64)
         if_val_late = self.if_scorer.predict_scores(X_val_late)
         blend_val_late = self.blend_xgb_weight * xgb_val_late + self.blend_if_weight * if_val_late
@@ -492,6 +509,10 @@ class IeeeCisTrainingPipeline:
         with open(eval_results_path, "w", encoding="utf-8") as f:
             json.dump(self.report_payload, f, indent=2)
 
+        drift_path = None
+        if self.drift_baseline is not None:
+            drift_path = save_drift_baseline(self.drift_baseline, self.output_dir)
+
         logger.info(
             f"Saved IEEE-CIS pipeline artifacts -> {model_path}, {if_path}, {eval_results_path}"
         )
@@ -502,6 +523,8 @@ class IeeeCisTrainingPipeline:
             "feature_metadata_path": str(feature_metadata_path),
             "eval_results_path": str(eval_results_path),
         }
+        if drift_path is not None:
+            out["drift_baseline_path"] = str(drift_path)
         return out
 
 

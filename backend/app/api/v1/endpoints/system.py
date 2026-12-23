@@ -5,12 +5,12 @@ System health, readiness, and ML model registry REST API endpoints.
 """
 
 from datetime import datetime
-from typing import List
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_current_admin_user, get_current_user, get_db
 from app.core.config import settings
 from app.core.logging import logger
 from app.core.redis import get_redis_client
@@ -94,3 +94,18 @@ def list_models(
 ) -> List[ModelMetadataOut]:
     repo = ModelMetadataRepository(db)
     return repo.list_active()
+
+
+@router.get(
+    "/drift",
+    summary="Get Feature & Score Drift (PSI)",
+    description="Compute Population Stability Index (PSI) for available payment features and for the score distribution between training baseline and the latest 10K scored transactions.",
+)
+def get_model_drift(
+    window_size: int = 10000,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin_user),
+) -> Dict[str, Any]:
+    from app.ml.drift import compute_live_drift_report
+
+    return compute_live_drift_report(db=db, limit=min(max(1, window_size), 10000))
