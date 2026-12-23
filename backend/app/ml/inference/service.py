@@ -14,7 +14,7 @@ Design Principles:
 import json
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import joblib
 import numpy as np
 import pandas as pd
@@ -27,6 +27,7 @@ warnings.filterwarnings("ignore", message=r".*Booster\.save_model.*")
 warnings.filterwarnings("ignore", category=UserWarning, module=r"xgboost(\..*)?")
 
 from app.core.config import settings
+from app.ml.pipelines.data_preprocessor import IeeeCisDataPreprocessor
 from app.core.logging import logger
 from app.features.builder import UnifiedFraudFeatureBuilder
 from app.features.schema import CANONICAL_FEATURE_NAMES, FEATURE_DEFAULT_MAP
@@ -124,6 +125,8 @@ class FraudInferenceService:
                 raise ValueError("Saved pipeline requires preprocessor and classifier steps")
             if hasattr(clf, "get_booster"):
                 self._booster = clf.get_booster()
+                # A single payment has one row. Avoid launching a thread pool per explanation.
+                self._booster.set_param({"nthread": 1})
                 if self._onnx_session is None:
                     self._active_engine = "xgboost_booster_inplace"
                 logger.info("Extracted native C++ XGBoost Booster for sub-millisecond inplace prediction.")
@@ -373,7 +376,12 @@ class FraudInferenceService:
                 graph_features=graph_features,
                 timestamp=val_res.sanitized_features.get("timestamp"),
             )
-            df_input = unified_vector.to_dataframe(include_context=True)
+            if (self._booster is not None or self._onnx_session is not None) and isinstance(
+                self._preprocessor, IeeeCisDataPreprocessor
+            ):
+                df_input = unified_vector.to_merged_dict()
+            else:
+                df_input = unified_vector.to_dataframe(include_context=True)
         except Exception as build_exc:
             logger.warning(f"UnifiedFeatureBuilder error ({build_exc}); using sanitized input.")
             df_input = pd.DataFrame([val_res.sanitized_features])
@@ -384,17 +392,21 @@ class FraudInferenceService:
         X_transformed: Optional[np.ndarray] = None
 
         try:
+            if isinstance(df_input, dict):
+                X_transformed = self._preprocessor.transform_realtime(df_input)
+            elif self._preprocessor is not None:
+                X_transformed = self._preprocessor.transform(df_input).astype(np.float32, copy=False)
+            if X_transformed is not None and self._expected_feature_names:
+                validate_feature_alignment(
+                    self._preprocessor.get_feature_names_out(),
+                    self._expected_feature_names,
+                    matrix_width=X_transformed.shape[1],
+                )
+
             # Engine 1: ONNX Runtime
             if self._onnx_session is not None and self._preprocessor is not None:
                 engine_used = "onnx_runtime"
                 input_name = self._onnx_session.get_inputs()[0].name
-                X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
-                if self._expected_feature_names:
-                    validate_feature_alignment(
-                        self._preprocessor.get_feature_names_out(),
-                        self._expected_feature_names,
-                        matrix_width=X_transformed.shape[1],
-                    )
                 ort_outs = self._onnx_session.run(None, {input_name: X_transformed})
                 if len(ort_outs) > 1 and isinstance(ort_outs[1], list):
                     fraud_prob = float(ort_outs[1][0][1])
@@ -405,26 +417,12 @@ class FraudInferenceService:
             # Engine 2: Native C++ XGBoost Booster Inplace Predict (<0.4ms)
             elif self._booster is not None and self._preprocessor is not None:
                 engine_used = "xgboost_booster_inplace"
-                X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
-                if self._expected_feature_names:
-                    validate_feature_alignment(
-                        self._preprocessor.get_feature_names_out(),
-                        self._expected_feature_names,
-                        matrix_width=X_transformed.shape[1],
-                    )
                 preds = self._booster.inplace_predict(X_transformed)
                 fraud_prob = float(preds[0]) if len(preds.shape) == 1 else float(preds[0, 1])
 
             # Engine 3: Standard Scikit-Learn Pipeline
             elif self._pipeline is not None:
                 engine_used = "sklearn_pipeline"
-                if self._preprocessor is not None and self._expected_feature_names:
-                    X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
-                    validate_feature_alignment(
-                        self._preprocessor.get_feature_names_out(),
-                        self._expected_feature_names,
-                        matrix_width=X_transformed.shape[1],
-                    )
                 probas = self._pipeline.predict_proba(df_input)[:, 1]
                 fraud_prob = float(probas[0])
 
@@ -472,7 +470,7 @@ class FraudInferenceService:
 
     def _extract_top_drivers(
         self,
-        df_input: pd.DataFrame,
+        df_input: Union[pd.DataFrame, Dict[str, Any]],
         fraud_prob: float,
         X_transformed: Optional[np.ndarray] = None,
     ) -> List[Dict[str, Any]]:
@@ -482,8 +480,10 @@ class FraudInferenceService:
                 if X_transformed is None:
                     X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
                 feat_names = list(self._expected_feature_names or self._feature_names or [f"f_{j}" for j in range(X_transformed.shape[1])])
-                dmat = xgb.DMatrix(X_transformed, feature_names=feat_names)
-                contribs = self._booster.predict(dmat, pred_contribs=True)
+                # The load check binds the booster to this schema. predict() has
+                # already checked the transformed order and width for this row.
+                dmat = xgb.DMatrix(X_transformed, nthread=1)
+                contribs = self._booster.predict(dmat, pred_contribs=True, validate_features=False)
                 values = contribs[0, :-1]
 
                 paired = sorted(
@@ -496,6 +496,8 @@ class FraudInferenceService:
             logger.debug(f"SHAP driver extraction error: {exc}")
 
         # Fallback interpretable drivers
+        if isinstance(df_input, dict):
+            df_input = pd.DataFrame([df_input])
         amt = float(df_input.get("transaction_amount", [0.0])[0])
         bal = float(df_input.get("account_balance", [50000.0])[0])
         hour = int(df_input.get("transaction_hour", [12])[0])

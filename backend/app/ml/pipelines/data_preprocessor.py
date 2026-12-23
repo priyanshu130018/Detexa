@@ -342,39 +342,58 @@ class IeeeCisDataPreprocessor(BaseEstimator, TransformerMixin):
         X_df = self._ensure_dataframe(X)
         return self._transform_internal(X_df, use_train_oof=False)
 
+    def transform_realtime(self, row: Dict[str, Any]) -> np.ndarray:
+        """Encode a merged UnifiedFeatureVector without a pandas round trip."""
+        if not self._is_fitted:
+            raise RuntimeError("IeeeCisDataPreprocessor must be fitted before transform().")
+        required = ("TransactionAmt", "log_transaction_amount", "cust_txn_count_prior",
+                    "cust_time_since_last_txn_hours")
+        if not all(key in row for key in required):
+            return self.transform(pd.DataFrame([row]))
+
+        # Only the two categorical aliases may still be absent after the builder.
+        values = row.copy()
+        if "transaction_type" in values:
+            values.setdefault("ProductCD", str(values["transaction_type"]))
+        if "channel" in values:
+            values.setdefault("DeviceType", str(values["channel"]))
+        return self._encode_row(values)
+
+    def _encode_row(self, row_vals: Dict[str, Any]) -> np.ndarray:
+        out = np.full((1, len(self.feature_names_)), np.nan, dtype=np.float32)
+        for j, feat in enumerate(self.feature_names_):
+            if feat.endswith("_freq"):
+                src = feat[: -len("_freq")]
+                val = row_vals.get(src)
+                if val is not None and not pd.isna(val) and src in self.freq_maps_:
+                    out[0, j] = np.float32(self.freq_maps_[src].get(str(val), 0.0))
+            elif feat.endswith("_te"):
+                src = feat[: -len("_te")]
+                val = row_vals.get(src)
+                if val is not None and not pd.isna(val) and src in self.target_maps_:
+                    out[0, j] = np.float32(self.target_maps_[src].get(str(val), self.global_prior_))
+            elif feat in self.categorical_maps_:
+                val = row_vals.get(feat)
+                if val is not None and not pd.isna(val):
+                    out[0, j] = np.float32(self.categorical_maps_[feat].get(str(val), -1.0))
+            elif feat in row_vals:
+                val = row_vals[feat]
+                if val is not None:
+                    try:
+                        fval = float(val)
+                        if math.isfinite(fval):
+                            out[0, j] = np.float32(fval)
+                    except (TypeError, ValueError):
+                        pass
+        return out
+
     def _transform_internal(self, df: pd.DataFrame, use_train_oof: bool) -> np.ndarray:
         df_norm = self._normalize_runtime_aliases(df)
         n = len(df_norm)
-        out = np.full((n, len(self.feature_names_)), np.nan, dtype=np.float32)
-
         if n == 1:
-            row_vals = df_norm.to_dict(orient="records")[0]
-            for j, feat in enumerate(self.feature_names_):
-                if feat.endswith("_freq"):
-                    src = feat[: -len("_freq")]
-                    val = row_vals.get(src)
-                    if val is not None and not pd.isna(val) and src in self.freq_maps_:
-                        out[0, j] = np.float32(self.freq_maps_[src].get(str(val), 0.0))
-                elif feat.endswith("_te"):
-                    src = feat[: -len("_te")]
-                    val = row_vals.get(src)
-                    if val is not None and not pd.isna(val) and src in self.target_maps_:
-                        out[0, j] = np.float32(self.target_maps_[src].get(str(val), self.global_prior_))
-                elif feat in self.categorical_maps_:
-                    val = row_vals.get(feat)
-                    if val is not None and not pd.isna(val):
-                        out[0, j] = np.float32(self.categorical_maps_[feat].get(str(val), -1.0))
-                elif feat in row_vals:
-                    val = row_vals[feat]
-                    if val is not None:
-                        try:
-                            fval = float(val)
-                            if math.isfinite(fval):
-                                out[0, j] = np.float32(fval)
-                        except (TypeError, ValueError):
-                            pass
-            return out
+            return self._encode_row(df_norm.to_dict(orient="records")[0])
 
+        out = np.full((n, len(self.feature_names_)), np.nan, dtype=np.float32)
         col_set = set(df_norm.columns)
         for j, feat in enumerate(self.feature_names_):
             if feat.endswith("_freq"):
