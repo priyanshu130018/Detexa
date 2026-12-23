@@ -63,6 +63,18 @@ jobs:
             tests/integration/test_streaming_pipeline_e2e.py \
             tests/e2e/test_realtime_e2e_pipeline.py
 
+      - name: Benchmark inference and streaming on synthetic payments
+        run: |
+          python ../scripts/benchmark.py --smoke --n 50 --rates 100 500 1000 --output-dir ../tmp/benchmark
+          cat ../tmp/benchmark/benchmarks.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload timing reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-benchmark-${{ github.run_id }}
+          path: tmp/benchmark/benchmarks.*
+          if-no-files-found: warn
+
   frontend-checks:
     name: Frontend typecheck and production build
     runs-on: ubuntu-latest
