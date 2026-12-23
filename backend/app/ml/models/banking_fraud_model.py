@@ -110,6 +110,9 @@ class BankingFraudModel:
                     logger.debug(f"SHAP TreeExplainer build skipped: {e}")
                     self._explainer = None
 
+            if meta_file.is_file():
+                metadata = json.loads(meta_file.read_text(encoding="utf-8"))
+                type(self).MODEL_VERSION = metadata.get("version", type(self).MODEL_VERSION)
             self._loaded = True
             logger.info(f"Banking fraud pipeline loaded successfully from {pipeline_path}")
         except ValueError:

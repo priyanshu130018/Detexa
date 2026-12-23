@@ -215,6 +215,7 @@ class IeeeCisTrainingPipeline:
         self,
         df: pd.DataFrame,
         splits: Dict[str, np.ndarray],
+        sample_weight: Optional[np.ndarray] = None,
     ) -> Tuple[Pipeline, Dict[str, Any]]:
         """
         Execute strict chronological training, validation threshold tuning, and holdout test evaluation.
@@ -268,7 +269,10 @@ class IeeeCisTrainingPipeline:
         logger.info("Training XGBoost on IEEE-CIS train split with early stopping on Val-Early...")
         t_xgb = time.perf_counter()
         self.xgb_clf = xgb.XGBClassifier(**xgb_params)
-        self.xgb_clf.fit(X_train, y_train, eval_set=[(X_val_early, y_val_early)], verbose=False)
+        self.xgb_clf.fit(
+            X_train, y_train, sample_weight=sample_weight,
+            eval_set=[(X_val_early, y_val_early)], verbose=False,
+        )
         xgb_train_sec = round(time.perf_counter() - t_xgb, 2)
         best_iter = int(getattr(self.xgb_clf, "best_iteration", xgb_params["n_estimators"] - 1))
 
@@ -422,8 +426,8 @@ class IeeeCisTrainingPipeline:
                 "test": round(float(y_test.mean()), 6),
             },
             "date_ranges": {
-                "overall": format_dt_range(dt_arr.min(), dt_arr.max()),
-                "train": format_dt_range(dt_arr[train_idx].min(), dt_arr[train_idx].max()),
+                "overall": format_dt_range(np.nanmin(dt_arr), np.nanmax(dt_arr)),
+                "train": format_dt_range(np.nanmin(dt_arr[train_idx]), np.nanmax(dt_arr[train_idx])),
                 "validation": format_dt_range(dt_arr[val_idx].min(), dt_arr[val_idx].max()),
                 "val_early": format_dt_range(dt_arr[val_early_idx].min(), dt_arr[val_early_idx].max()),
                 "val_late": format_dt_range(dt_arr[val_late_idx].min(), dt_arr[val_late_idx].max()),

@@ -6,6 +6,7 @@ Reads configuration from environment variables and .env file with validated type
 """
 
 from functools import lru_cache
+from pathlib import Path
 import json
 from typing import List, Literal, Optional, Union
 from pydantic import Field, field_validator
@@ -176,7 +177,15 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    cfg = Settings()
+    # Resolve once per process so a running worker cannot mix model generations.
+    model_root = Path(cfg.model_path)
+    if cfg.model_path == "app/ml/saved" and not model_root.exists():
+        model_root = Path(__file__).resolve().parents[1] / "ml" / "saved"
+    if (model_root / ".releases" / "active.json").exists():
+        from app.core.model_release import active_directory
+        cfg.model_path = str(active_directory(model_root))
+    return cfg
 
 
 settings = get_settings()

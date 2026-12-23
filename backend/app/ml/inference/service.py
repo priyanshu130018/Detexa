@@ -137,6 +137,7 @@ class FraudInferenceService:
             meta_file = found_dir / "feature_metadata.json"
             if meta_file.exists():
                 meta_payload = json.loads(meta_file.read_text(encoding="utf-8"))
+                self.MODEL_VERSION = meta_payload.get("version", self.MODEL_VERSION)
                 for key in ("expected_feature_names", "feature_names"):
                     names = meta_payload.get(key)
                     if names:

@@ -75,3 +75,6 @@ frontend/.vite/
 .neon
 tmp/
 checkpoints/
+
+# Local challenger bundles and atomic deployment pointer
+backend/app/ml/saved/.releases/
