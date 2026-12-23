@@ -39,6 +39,7 @@ from app.ml.pipelines.data_preprocessor import (
     IeeeCisDataPreprocessor,
     format_dt_range,
 )
+from app.ml.thresholding import compute_three_tier_thresholds, evaluate_fixed_thresholds
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_SAVED_DIR = REPO_ROOT / "backend" / "app" / "ml" / "saved"
@@ -324,7 +325,17 @@ class IeeeCisTrainingPipeline:
         recommended_mode = "xgboost_only"
         primary_metrics = xgb_test_metrics
         primary_probs = xgb_test
+        primary_val_probs = xgb_val_late
         self.optimal_threshold = primary_metrics["threshold"]
+
+        cost_thresholds = compute_three_tier_thresholds(
+            y_val_late,
+            primary_val_probs,
+            val_f1_threshold=self.optimal_threshold,
+        ).to_dict()
+        cost_thresholds["holdout_binary_costs"] = evaluate_fixed_thresholds(
+            y_test, primary_probs, cost_thresholds, self.optimal_threshold
+        )
 
         self.metrics = EvaluationMetrics(
             pr_auc=primary_metrics["pr_auc"],
@@ -430,6 +441,7 @@ class IeeeCisTrainingPipeline:
                 "blend_helps_f1": blend_helps_f1,
             },
             "threshold_calibration": self.metrics.threshold_calibration,
+            "cost_based_thresholds": cost_thresholds,
             "feature_count": len(feature_names),
         }
 

@@ -129,6 +129,12 @@ class Settings(BaseSettings):
     behavior_model_filename: str = Field(default="behavior_pipeline.pkl", description="Behavior anomaly pipeline filename")
     fraud_threshold: float = Field(default=0.50, description="Fraud probability threshold for MEDIUM risk / alert flag")
     high_risk_threshold: float = Field(default=0.75, description="Fraud probability threshold for HIGH risk")
+    cost_missed_fraud_inr: float = Field(
+        default=15000.0, ge=0.0, description="Expected financial loss in INR per missed fraud (false negative)"
+    )
+    cost_false_block_inr: float = Field(
+        default=500.0, ge=0.0, description="Expected customer friction/operational cost in INR per false block (false positive)"
+    )
     batch_inference_max_rows: int = Field(default=5000, description="Max allowed rows for batch CSV scoring")
     shap_top_k_features: int = Field(default=10, description="Number of top SHAP feature contributions to compute")
 

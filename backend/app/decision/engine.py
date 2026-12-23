@@ -119,6 +119,15 @@ class FraudDecisionEngine:
             context=context,
         )
 
+    def evaluate_cost_tier(self, fraud_score: float) -> str:
+        """
+        Classify a fraud score into one of the three cost-based operational tiers:
+        'approve', 'step-up OTP', or 'block'.
+        """
+        from app.ml.thresholding import classify_three_tier
+
+        return classify_three_tier(fraud_score)
+
 
 _decision_engine_instance: Optional[FraudDecisionEngine] = None
 

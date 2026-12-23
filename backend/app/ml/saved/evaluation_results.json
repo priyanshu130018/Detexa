@@ -454,5 +454,289 @@
       "fn": 2562
     }
   ],
-  "feature_count": 429
+  "feature_count": 429,
+  "cost_based_thresholds": {
+    "cost_missed_fraud_inr": 15000.0,
+    "cost_false_block_inr": 500.0,
+    "cost_optimal_threshold": 0.061381444334983826,
+    "step_up_otp_threshold": 0.061381444334983826,
+    "block_threshold": 0.338085,
+    "min_validation_cost_inr": 7519000.0,
+    "validation_cost_per_txn_inr": 169.7636,
+    "baseline_no_block_cost_inr": 21735000.0,
+    "cost_savings_inr": 14216000.0,
+    "fn_at_optimal": 318,
+    "fp_at_optimal": 5498,
+    "tp_at_optimal": 1131,
+    "tn_at_optimal": 37344,
+    "tiers": {
+      "approve": {
+        "label": "approve",
+        "action": "ALLOW",
+        "min_score": 0.0,
+        "max_score": 0.061381444334983826,
+        "rule": "score < 0.061381444334983826"
+      },
+      "step_up_otp": {
+        "label": "step-up OTP",
+        "action": "CHALLENGE",
+        "min_score": 0.061381444334983826,
+        "max_score": 0.338085,
+        "rule": "0.061381444334983826 <= score < 0.338085"
+      },
+      "block": {
+        "label": "block",
+        "action": "BLOCK",
+        "min_score": 0.338085,
+        "max_score": 1.0,
+        "rule": "score >= 0.338085"
+      }
+    },
+    "cost_curve": [
+      {
+        "threshold": 1.6939271517912857e-05,
+        "total_cost_inr": 21421000.0,
+        "missed_fraud_cost_inr": 0.0,
+        "false_positive_cost_inr": 21421000.0,
+        "cost_per_txn_inr": 483.6423,
+        "tp": 1449,
+        "fp": 42842,
+        "fn": 0,
+        "tn": 0
+      },
+      {
+        "threshold": 0.0006891060038469732,
+        "total_cost_inr": 20207500.0,
+        "missed_fraud_cost_inr": 15000.0,
+        "false_positive_cost_inr": 20192500.0,
+        "cost_per_txn_inr": 456.2439,
+        "tp": 1448,
+        "fp": 40385,
+        "fn": 1,
+        "tn": 2457
+      },
+      {
+        "threshold": 0.001350800390355289,
+        "total_cost_inr": 19041000.0,
+        "missed_fraud_cost_inr": 75000.0,
+        "false_positive_cost_inr": 18966000.0,
+        "cost_per_txn_inr": 429.9068,
+        "tp": 1444,
+        "fp": 37932,
+        "fn": 5,
+        "tn": 4910
+      },
+      {
+        "threshold": 0.0021214443258941174,
+        "total_cost_inr": 17874500.0,
+        "missed_fraud_cost_inr": 135000.0,
+        "false_positive_cost_inr": 17739500.0,
+        "cost_per_txn_inr": 403.5696,
+        "tp": 1440,
+        "fp": 35479,
+        "fn": 9,
+        "tn": 7363
+      },
+      {
+        "threshold": 0.0030466760508716106,
+        "total_cost_inr": 16752000.0,
+        "missed_fraud_cost_inr": 240000.0,
+        "false_positive_cost_inr": 16512000.0,
+        "cost_per_txn_inr": 378.2258,
+        "tp": 1433,
+        "fp": 33024,
+        "fn": 16,
+        "tn": 9818
+      },
+      {
+        "threshold": 0.004185681231319904,
+        "total_cost_inr": 15597000.0,
+        "missed_fraud_cost_inr": 315000.0,
+        "false_positive_cost_inr": 15282000.0,
+        "cost_per_txn_inr": 352.1483,
+        "tp": 1428,
+        "fp": 30564,
+        "fn": 21,
+        "tn": 12278
+      },
+      {
+        "threshold": 0.005512611009180546,
+        "total_cost_inr": 14553000.0,
+        "missed_fraud_cost_inr": 495000.0,
+        "false_positive_cost_inr": 14058000.0,
+        "cost_per_txn_inr": 328.5769,
+        "tp": 1416,
+        "fp": 28116,
+        "fn": 33,
+        "tn": 14726
+      },
+      {
+        "threshold": 0.0071103679947555065,
+        "total_cost_inr": 13461500.0,
+        "missed_fraud_cost_inr": 630000.0,
+        "false_positive_cost_inr": 12831500.0,
+        "cost_per_txn_inr": 303.9331,
+        "tp": 1407,
+        "fp": 25663,
+        "fn": 42,
+        "tn": 17179
+      },
+      {
+        "threshold": 0.009051525965332985,
+        "total_cost_inr": 12492500.0,
+        "missed_fraud_cost_inr": 885000.0,
+        "false_positive_cost_inr": 11607500.0,
+        "cost_per_txn_inr": 282.055,
+        "tp": 1390,
+        "fp": 23215,
+        "fn": 59,
+        "tn": 19627
+      },
+      {
+        "threshold": 0.011480567045509815,
+        "total_cost_inr": 11601000.0,
+        "missed_fraud_cost_inr": 1215000.0,
+        "false_positive_cost_inr": 10386000.0,
+        "cost_per_txn_inr": 261.9268,
+        "tp": 1368,
+        "fp": 20772,
+        "fn": 81,
+        "tn": 22070
+      },
+      {
+        "threshold": 0.01450787391513586,
+        "total_cost_inr": 10647500.0,
+        "missed_fraud_cost_inr": 1485000.0,
+        "false_positive_cost_inr": 9162500.0,
+        "cost_per_txn_inr": 240.3987,
+        "tp": 1350,
+        "fp": 18325,
+        "fn": 99,
+        "tn": 24517
+      },
+      {
+        "threshold": 0.018323848024010658,
+        "total_cost_inr": 9788000.0,
+        "missed_fraud_cost_inr": 1845000.0,
+        "false_positive_cost_inr": 7943000.0,
+        "cost_per_txn_inr": 220.993,
+        "tp": 1326,
+        "fp": 15886,
+        "fn": 123,
+        "tn": 26956
+      },
+      {
+        "threshold": 0.023261092603206635,
+        "total_cost_inr": 8946000.0,
+        "missed_fraud_cost_inr": 2220000.0,
+        "false_positive_cost_inr": 6726000.0,
+        "cost_per_txn_inr": 201.9823,
+        "tp": 1301,
+        "fp": 13452,
+        "fn": 148,
+        "tn": 29390
+      },
+      {
+        "threshold": 0.02973182685673237,
+        "total_cost_inr": 8289500.0,
+        "missed_fraud_cost_inr": 2775000.0,
+        "false_positive_cost_inr": 5514500.0,
+        "cost_per_txn_inr": 187.1599,
+        "tp": 1264,
+        "fp": 11029,
+        "fn": 185,
+        "tn": 31813
+      },
+      {
+        "threshold": 0.03931086137890816,
+        "total_cost_inr": 7882000.0,
+        "missed_fraud_cost_inr": 3570000.0,
+        "false_positive_cost_inr": 4312000.0,
+        "cost_per_txn_inr": 177.9594,
+        "tp": 1211,
+        "fp": 8624,
+        "fn": 238,
+        "tn": 34218
+      },
+      {
+        "threshold": 0.05481886491179466,
+        "total_cost_inr": 7613000.0,
+        "missed_fraud_cost_inr": 4500000.0,
+        "false_positive_cost_inr": 3113000.0,
+        "cost_per_txn_inr": 171.8859,
+        "tp": 1149,
+        "fp": 6226,
+        "fn": 300,
+        "tn": 36616
+      },
+      {
+        "threshold": 0.061381444334983826,
+        "total_cost_inr": 7519000.0,
+        "missed_fraud_cost_inr": 4770000.0,
+        "false_positive_cost_inr": 2749000.0,
+        "cost_per_txn_inr": 169.7636,
+        "tp": 1131,
+        "fp": 5498,
+        "fn": 318,
+        "tn": 37344
+      },
+      {
+        "threshold": 0.08341318368911743,
+        "total_cost_inr": 7732000.0,
+        "missed_fraud_cost_inr": 5805000.0,
+        "false_positive_cost_inr": 1927000.0,
+        "cost_per_txn_inr": 174.5727,
+        "tp": 1062,
+        "fp": 3854,
+        "fn": 387,
+        "tn": 38988
+      },
+      {
+        "threshold": 0.17537975311279297,
+        "total_cost_inr": 9448500.0,
+        "missed_fraud_cost_inr": 8655000.0,
+        "false_positive_cost_inr": 793500.0,
+        "cost_per_txn_inr": 213.3278,
+        "tp": 872,
+        "fp": 1587,
+        "fn": 577,
+        "tn": 41255
+      },
+      {
+        "threshold": 1.0000000000000002,
+        "total_cost_inr": 21735000.0,
+        "missed_fraud_cost_inr": 21735000.0,
+        "false_positive_cost_inr": 0.0,
+        "cost_per_txn_inr": 490.7318,
+        "tp": 0,
+        "fp": 0,
+        "fn": 1449,
+        "tn": 42842
+      }
+    ],
+    "holdout_binary_costs": {
+      "f1": {
+        "threshold": 0.338085,
+        "total_cost_inr": 24155000.0,
+        "missed_fraud_cost_inr": 23415000.0,
+        "false_positive_cost_inr": 740000.0,
+        "cost_per_txn_inr": 272.6883,
+        "tp": 1522,
+        "fp": 1480,
+        "fn": 1561,
+        "tn": 84018
+      },
+      "cost": {
+        "threshold": 0.061381444334983826,
+        "total_cost_inr": 16632500.0,
+        "missed_fraud_cost_inr": 10485000.0,
+        "false_positive_cost_inr": 6147500.0,
+        "cost_per_txn_inr": 187.766,
+        "tp": 2384,
+        "fp": 12295,
+        "fn": 699,
+        "tn": 73203
+      }
+    }
+  }
 }
