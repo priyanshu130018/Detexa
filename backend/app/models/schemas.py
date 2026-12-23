@@ -5,7 +5,7 @@ Pydantic v2 validation schemas for Detexa REST API.
 """
 
 from datetime import datetime
-from typing import Any, Dict, Generic, List, Optional, TypeVar
+from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
@@ -296,23 +296,25 @@ class AlertOut(BaseModel):
     transaction_id: Optional[UUID] = None
     user_id: Optional[UUID] = None
     assigned_to: Optional[UUID] = None
+    feedback_label: Optional[str] = None
+    feedback_analyst_id: Optional[UUID] = None
+    feedback_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True, "populate_by_name": True}
 
-    @model_validator(mode="before")
-    @classmethod
-    def populate_explanation_from_metadata(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if not data.get("explanation"):
-                meta = data.get("metadata") or data.get("metadata_")
-                if isinstance(meta, dict) and "explanation" in meta:
-                    data["explanation"] = meta["explanation"]
-        elif hasattr(data, "metadata_"):
-            meta = getattr(data, "metadata_")
-            if isinstance(meta, dict) and "explanation" in meta and not getattr(data, "explanation", None):
-                # When converting from ORM object
-                pass
-        return data
+    @model_validator(mode="after")
+    def populate_explanation_from_metadata(self):
+        meta = self.metadata or {}
+        if self.explanation is None and isinstance(meta.get("explanation"), dict):
+            self.explanation = FraudExplanationOut.model_validate(meta["explanation"])
+        feedback = meta.get("latest_feedback")
+        if isinstance(feedback, dict):
+            self.feedback_label = feedback.get("label")
+            if feedback.get("analyst_id"):
+                self.feedback_analyst_id = UUID(str(feedback["analyst_id"]))
+            if feedback.get("created_at"):
+                self.feedback_at = datetime.fromisoformat(feedback["created_at"])
+        return self
 
 
 class AlertDetailOut(AlertOut):
@@ -334,6 +336,34 @@ class AlertAssignRequest(BaseModel):
 class AlertResolutionRequest(BaseModel):
     resolution_notes: str = Field(..., min_length=5, description="Investigation findings and resolution rationale")
     status: str = Field("resolved", description="Status transition: resolved or false_positive")
+
+
+class AlertFeedbackRequest(BaseModel):
+    feedback: Literal["confirmed_fraud", "false_positive"] = Field(
+        ..., description="Analyst feedback verdict: confirmed_fraud or false_positive"
+    )
+    notes: Optional[str] = Field(None, max_length=1000, description="Optional analyst notes")
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_feedback_field(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "feedback" not in data and "label" in data:
+            data = dict(data)
+            data["feedback"] = data["label"]
+        return data
+
+
+class AlertFeedbackOut(BaseModel):
+    id: UUID
+    alert_id: UUID
+    transaction_id: Optional[UUID] = None
+    analyst_id: Optional[UUID] = None
+    feedback: Literal["confirmed_fraud", "false_positive"]
+    status: str
+    notes: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 # ── Behavioral Analytics Schemas ─────────────────────────────────────────────

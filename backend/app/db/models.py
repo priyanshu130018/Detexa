@@ -316,10 +316,35 @@ class FraudAlert(Base):
     assignee = relationship("User", foreign_keys=[assigned_to], back_populates="assigned_alerts")
     transaction = relationship("Transaction", back_populates="alert")
     prediction = relationship("FraudPrediction", back_populates="alert")
+    feedbacks = relationship(
+        "AlertFeedback",
+        back_populates="alert",
+        order_by="desc(AlertFeedback.created_at)",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         Index("ix_fraud_alerts_status_risk_created", "status", "risk_level", "created_at"),
     )
+
+
+class AlertFeedback(Base):
+    __tablename__ = "alert_feedback"
+    __table_args__ = (
+        CheckConstraint("label IN ('confirmed_fraud', 'false_positive')", name="ck_alert_feedback_label"),
+    )
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    alert_id = Column(GUID(), ForeignKey("fraud_alerts.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(GUID(), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True, index=True)
+    analyst_id = Column(GUID(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    label = Column(String(32), nullable=False, index=True)  # "confirmed_fraud" | "false_positive"
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, index=True)
+
+    alert = relationship("FraudAlert", back_populates="feedbacks")
+    transaction = relationship("Transaction")
+    analyst = relationship("User")
 
 
 # ── 9. Behavior Logs Table ───────────────────────────────────────────────────

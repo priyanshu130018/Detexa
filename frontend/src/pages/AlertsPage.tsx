@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Eye,
   Radio,
+  ShieldAlert,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -19,8 +21,9 @@ import {
 } from 'recharts';
 import { alertService } from '../services/alert.service';
 import { useRealtime } from '../context/RealtimeContext';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { Alert, AlertStatus, RiskLevel } from '../types';
+import { Alert, AlertFeedbackLabel, AlertStatus, RiskLevel } from '../types';
 import { RiskBadge } from '../components/common/RiskBadge';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { EmptyState } from '../components/common/EmptyState';
@@ -29,6 +32,8 @@ import { SHAPChart } from '../components/common/SHAPChart';
 
 export const AlertsPage: React.FC = () => {
   const { subscribe, simulateEvent } = useRealtime();
+  const { user } = useAuth();
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const { isDark } = useTheme();
 
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -100,6 +105,59 @@ export const AlertsPage: React.FC = () => {
     }
   };
 
+  const handleFeedback = async (alertId: string, feedback: AlertFeedbackLabel) => {
+    try {
+      setUpdatingId(alertId);
+      setFeedbackError(null);
+      const res = await alertService.submitFeedback(alertId, feedback);
+      const patchFields: Partial<Alert> = {
+        status: res.status,
+        feedback_label: res.feedback,
+        feedback_analyst_id: res.analyst_id,
+        feedback_at: res.created_at,
+        resolved_at: res.created_at,
+      };
+      setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, ...patchFields } : a)));
+      setSelectedAlert((prev) => prev?.id === alertId ? { ...prev, ...patchFields } : prev);
+    } catch (err) {
+      setFeedbackError('Could not save feedback. Refresh the alert and try again.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const feedbackButtons = (alert: Alert) => user?.isAdmin && (
+    <>
+    <button
+      type="button"
+      disabled={updatingId !== null || alert.feedback_label === 'confirmed_fraud'}
+      onClick={() => handleFeedback(alert.id, 'confirmed_fraud')}
+      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+        alert.feedback_label === 'confirmed_fraud'
+          ? 'bg-red-600 text-white border-red-600'
+          : 'bg-red-600/10 border-red-600/20 text-red-600 dark:text-red-400 hover:bg-red-600/20'
+      }`}
+    >
+      <ShieldAlert className="w-3.5 h-3.5" />
+      <span>Confirm Fraud</span>
+    </button>
+
+    <button
+      type="button"
+      disabled={updatingId !== null || alert.feedback_label === 'false_positive'}
+      onClick={() => handleFeedback(alert.id, 'false_positive')}
+      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+        alert.feedback_label === 'false_positive'
+          ? 'bg-emerald-600 text-white border-emerald-600'
+          : 'bg-emerald-600/10 border-emerald-600/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20'
+      }`}
+    >
+      <CheckCircle2 className="w-3.5 h-3.5" />
+      <span>False Positive</span>
+    </button>
+  </>
+  );
+
   const highRiskCount = alerts.filter((a) => a.risk_level === 'High').length;
   const openCount = alerts.filter((a) => a.status === 'open').length;
   const avgScore =
@@ -124,6 +182,7 @@ export const AlertsPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      {feedbackError && <p role="alert" className="text-red-600">{feedbackError}</p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -294,11 +353,24 @@ export const AlertsPage: React.FC = () => {
                       {alert.resolved_at && (
                         <span className="text-blue-600 dark:text-blue-400">Resolved at: {new Date(alert.resolved_at).toLocaleString()}</span>
                       )}
+                      {alert.feedback_label && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
+                            alert.feedback_label === 'confirmed_fraud'
+                              ? 'bg-red-600/10 text-red-600 dark:text-red-400 border border-red-600/20'
+                              : 'bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 border border-emerald-600/20'
+                          }`}
+                        >
+                          Feedback: {alert.feedback_label === 'confirmed_fraud' ? 'Confirmed Fraud' : 'False Positive'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-3 self-end lg:self-center">
+                  <div className="flex flex-wrap items-center gap-2 self-end lg:self-center">
+                    {feedbackButtons(alert)}
+
                     <button
                       onClick={() => setSelectedAlert(alert)}
                       className="px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 text-black dark:text-white transition text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
@@ -366,8 +438,12 @@ export const AlertsPage: React.FC = () => {
               </div>
             )}
 
+            {feedbackError && <p role="alert" className="text-red-600">{feedbackError}</p>}
             {selectedAlert.transaction_id && (
-              <div className="pt-2 flex justify-end">
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {feedbackButtons(selectedAlert)}
+                </div>
                 <Link
                   to={`/transactions/${selectedAlert.transaction_id}`}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold inline-flex items-center gap-1.5"

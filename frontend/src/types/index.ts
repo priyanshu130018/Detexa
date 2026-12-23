@@ -1,6 +1,18 @@
 export type RiskLevel = 'Low' | 'Medium' | 'High';
 export type DecisionAction = 'ALLOW' | 'CHALLENGE' | 'REVIEW' | 'BLOCK';
 export type AlertStatus = 'open' | 'reviewed' | 'resolved' | 'false_positive';
+export type AlertFeedbackLabel = 'confirmed_fraud' | 'false_positive';
+
+export interface AlertFeedbackResponse {
+  id: string;
+  alert_id: string;
+  transaction_id?: string;
+  analyst_id?: string;
+  feedback: AlertFeedbackLabel;
+  status: AlertStatus;
+  notes?: string;
+  created_at: string;
+}
 
 export interface User {
   id: string;
@@ -180,6 +192,9 @@ export interface Transaction {
 }
 
 export interface Alert {
+  feedback_label?: AlertFeedbackLabel;
+  feedback_analyst_id?: string;
+  feedback_at?: string;
   id: string;
   user_id?: string;
   transaction_id?: string;

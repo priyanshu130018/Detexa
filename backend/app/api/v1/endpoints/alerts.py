@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import (
     PaginationParams,
     get_alert_service,
+    get_current_admin_user,
     get_current_user,
     get_db,
 )
@@ -21,6 +22,8 @@ from app.db.models import User
 from app.models.schemas import (
     AlertAssignRequest,
     AlertDetailOut,
+    AlertFeedbackOut,
+    AlertFeedbackRequest,
     AlertOut,
     AlertResolutionRequest,
     AlertStatusUpdate,
@@ -166,3 +169,24 @@ def resolve_alert(
         resolution_notes=body.resolution_notes,
         admin_user_id=current_user.id,
     )
+
+
+@router.post(
+    "/{alert_id}/feedback",
+    response_model=AlertFeedbackOut,
+    summary="Submit Analyst Feedback on Alert",
+    description="Record analyst ground-truth feedback (confirmed_fraud | false_positive) with analyst ID and timestamp for model retraining.",
+)
+def submit_alert_feedback(
+    alert_id: uuid.UUID = Path(..., description="Target Alert UUID"),
+    body: AlertFeedbackRequest = ...,
+    alert_svc: AlertService = Depends(get_alert_service),
+    current_user: User = Depends(get_current_admin_user),
+) -> AlertFeedbackOut:
+    res = alert_svc.submit_feedback(
+        alert_id=alert_id,
+        feedback_label=body.feedback,
+        analyst_id=current_user.id,
+        notes=body.notes,
+    )
+    return AlertFeedbackOut(**res)

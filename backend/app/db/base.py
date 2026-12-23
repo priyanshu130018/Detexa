@@ -15,6 +15,7 @@ from app.db.models import (
     ModelMetadata,
     FraudPrediction,
     FraudAlert,
+    AlertFeedback,
     BehaviorLog,
     AuditLog,
     # Enums
@@ -39,6 +40,7 @@ __all__ = [
     "ModelMetadata",
     "FraudPrediction",
     "FraudAlert",
+    "AlertFeedback",
     "BehaviorLog",
     "AuditLog",
     "RiskLevel",

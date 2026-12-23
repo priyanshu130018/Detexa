@@ -1,5 +1,12 @@
 import { api } from './api';
-import { Alert, AlertStatus, DashboardStats, RiskLevel } from '../types';
+import {
+  Alert,
+  AlertFeedbackLabel,
+  AlertFeedbackResponse,
+  AlertStatus,
+  DashboardStats,
+  RiskLevel,
+} from '../types';
 
 export interface AlertQueryParams {
   limit?: number;
@@ -25,6 +32,18 @@ export const alertService = {
 
   async updateAlertStatus(id: string, status: AlertStatus, notes?: string): Promise<Alert> {
     const response = await api.patch<Alert>(`/alerts/${id}/status`, { status, notes });
+    return response.data;
+  },
+
+  async submitFeedback(
+    id: string,
+    feedback: AlertFeedbackLabel,
+    notes?: string
+  ): Promise<AlertFeedbackResponse> {
+    const response = await api.post<AlertFeedbackResponse>(`/alerts/${id}/feedback`, {
+      feedback,
+      notes,
+    });
     return response.data;
   },
 
