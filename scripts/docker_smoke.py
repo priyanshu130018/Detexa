@@ -28,6 +28,19 @@ def main():
         registration.raise_for_status()
         user = registration.json()
         client.headers["Authorization"] = "Bearer " + user["access_token"]
+        response = client.post("predict/realtime?defer_shap=true", json={
+            "customer_id": tag, "transaction_amount": 200, "transaction_type": "UPI",
+        })
+        response.raise_for_status()
+        ticket = response.json()
+        assert ticket["shap_status"] == "pending" and ticket["shap_drivers"] is None
+        for _ in range(50):
+            result = client.get(f"predict/realtime/shap/{ticket['explanation_id']}")
+            result.raise_for_status()
+            if result.json()["status"] != "pending":
+                break
+            time.sleep(0.1)
+        assert result.json()["status"] == "ready" and len(result.json()["shap_drivers"]) == 5
         for i in range(3):
             response = client.post("streaming/transactions", json={
                 "customer_id": tag, "transaction_ref": f"{tag}-{i}",
@@ -39,20 +52,20 @@ def main():
     with psycopg2.connect(database, connect_timeout=5) as conn, conn.cursor() as cur:
         for _ in range(30):
             cur.execute("""
-                SELECT t.transaction_ref, p.decision, p.fraud_score
+                SELECT t.transaction_ref, p.decision, p.fraud_score, p.shap_values
                 FROM transactions t JOIN fraud_predictions p ON p.transaction_id = t.id
                 WHERE t.transaction_ref LIKE %s ORDER BY t.transaction_ref
             """, (tag + "-%",))
             rows = cur.fetchall()
-            if len(rows) == 3:
+            if len(rows) == 3 and all(row[3] for row in rows):
                 break
             time.sleep(1)
     assert [row[0] for row in rows] == [f"{tag}-{i}" for i in range(3)], rows
-    assert all(decision and 0 <= score <= 1 for _, decision, score in rows)
+    assert all(decision and 0 <= score <= 1 and len(drivers) == 5 for _, decision, score, drivers in rows)
     client = redis.Redis.from_url(cache, socket_timeout=5)
     count = client.zcard(FeatureKeyBuilder.transactions_zset_key(user["user_id"]))
     assert count == 3, count
-    print("Three payments accepted, scored, persisted and recorded in Redis.", rows)
+    print("Three payments accepted, scored, persisted and explained. Redis counts verified.")
 
 
 if __name__ == "__main__":

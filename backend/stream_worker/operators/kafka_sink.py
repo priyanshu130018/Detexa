@@ -40,6 +40,7 @@ class KafkaSinkOperator:
         reason_codes: List[str],
         shap_drivers: Optional[List[Dict[str, Any]]],
         latency_ms: float,
+        model_version: str = "2.0.0",
     ):
         partition_key = event.customer_id or event.user_id or event.transaction_ref
 
@@ -108,7 +109,7 @@ class KafkaSinkOperator:
             reason_codes=reason_codes,
             shap_top_features=shap_drivers,
             latency_ms=round(latency_ms, 2),
-            model_version="2.0.0",
+            model_version=model_version,
         )
 
         try:

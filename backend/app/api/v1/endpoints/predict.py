@@ -4,7 +4,11 @@ app/api/v1/endpoints/predict.py
 AI Prediction REST API endpoints: Single/Batch Indian Banking Fraud & Behavioral Anomaly.
 """
 
-from fastapi import APIRouter, Depends, status
+from uuid import UUID, uuid4
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.redis import cache_get, cache_set, cache_delete
+from app.ml.inference.shap_jobs import shap_executor
 
 from app.api.deps import get_behavior_service, get_current_user, get_fraud_service
 from app.db.models import User
@@ -148,11 +152,12 @@ def predict_behavior(
 @router.post(
     "/realtime",
     status_code=status.HTTP_200_OK,
-    summary="Ultra-Low-Latency Fraud Inference (<1ms)",
-    description="Executes sub-millisecond validated fraud inference using native in-memory XGBoost C++ Booster.",
+    summary="Real-time fraud inference",
+    description="Set defer_shap=true to request a separate TreeSHAP result. Poll the returned explanation ID.",
 )
 def predict_realtime(
     payload: TransactionIn,
+    defer_shap: bool = False,
     current_user: User = Depends(get_current_user),
 ):
     from app.ml.inference import get_inference_service
@@ -179,10 +184,45 @@ def predict_realtime(
         current_ip=payload.ip_address,
     )
 
+    tasks = []
     result = get_inference_service().predict(
         payload=data,
         redis_features=redis_hot,
         graph_features=graph_feats,
+        defer_shap=tasks.append if defer_shap else None,
     )
 
-    return result.to_dict()
+    response = result.to_dict()
+    if not tasks:
+        return response
+
+    explanation_id = uuid4()
+    key = f"shap:{current_user.id}:{explanation_id}"
+    version = result.model_version
+
+    def deliver(drivers):
+        record = {"status": "ready" if drivers else "failed",
+                  "model_version": version, "shap_drivers": drivers}
+        if not cache_set(key, record, ttl_seconds=300):
+            raise RuntimeError("Could not store SHAP result")
+
+    # Publish pending first so an immediate worker completion cannot be overwritten.
+    if cache_set(key, {"status": "pending", "model_version": version}, ttl_seconds=300):
+        if shap_executor.submit(tasks[0], deliver) is not None:
+            return {**response, "shap_status": "pending", "explanation_id": str(explanation_id)}
+        cache_delete(key)
+
+    # Never issue an unresolvable ticket when Redis or the queue is unavailable.
+    def inline(drivers):
+        response.update(shap_drivers=drivers, shap_status="ready" if drivers else "failed")
+
+    shap_executor.run(tasks[0], inline)
+    return response
+
+
+@router.get("/realtime/shap/{explanation_id}", summary="Retrieve your deferred SHAP result")
+def realtime_shap(explanation_id: UUID, current_user: User = Depends(get_current_user)):
+    result = cache_get(f"shap:{current_user.id}:{explanation_id}")
+    if result is None:
+        raise HTTPException(status_code=404, detail="Explanation missing or expired")
+    return result

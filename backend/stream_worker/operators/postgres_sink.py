@@ -76,6 +76,20 @@ class PostgreSQLSinkOperator:
         self.engine = create_engine(self.db_url, **engine_kwargs)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
 
+    def save_shap(self, prediction_id, drivers):
+        """Write only the explanation columns in a fresh background transaction."""
+        if drivers is None:
+            return
+        with self.SessionLocal.begin() as db:
+            count = db.query(FraudPrediction).filter_by(id=prediction_id).update(
+                {FraudPrediction.shap_values: drivers}, synchronize_session=False,
+            )
+            if count != 1:
+                raise LookupError("Prediction missing during SHAP delivery")
+            db.query(FraudAlert).filter_by(prediction_id=prediction_id).update(
+                {FraudAlert.shap_values: drivers}, synchronize_session=False,
+            )
+
     def write_event(
         self,
         event: StreamEnrichedEvent,
@@ -85,6 +99,7 @@ class PostgreSQLSinkOperator:
         reason_codes: List[str],
         shap_drivers: Optional[List[Dict[str, Any]]],
         latency_ms: float,
+        model_version: str = "2.0.0",
     ):
         """
         Idempotent write into normalized PostgreSQL tables.
@@ -224,7 +239,7 @@ class PostgreSQLSinkOperator:
                 decision=decision_enum,
                 shap_values=shap_drivers,
                 latency_ms=round(latency_ms, 2),
-                model_version="2.0.0",
+                model_version=model_version,
                 created_at=datetime.now(timezone.utc),
             )
             session.add(pred)
@@ -280,7 +295,9 @@ class PostgreSQLSinkOperator:
             )
             session.add(audit)
 
+            prediction_id = pred.id
             session.commit()
+            return prediction_id
         except IntegrityError as ie:
             session.rollback()
             # If a concurrent worker inserted the same transaction_ref, ignore duplicate

@@ -14,12 +14,12 @@ Design Principles:
 import json
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Callable, Any, Dict, List, Optional, Tuple, Union
 import joblib
 import numpy as np
 import pandas as pd
 import warnings
-import xgboost as xgb
+from app.ml.inference.shap_jobs import ShapTask
 
 warnings.filterwarnings("ignore", message=r".*serialized model.*")
 warnings.filterwarnings("ignore", message=r".*error_msg\.h.*")
@@ -358,6 +358,8 @@ class FraudInferenceService:
         payload: Dict[str, Any],
         redis_features: Optional[Any] = None,
         graph_features: Optional[Any] = None,
+        *,
+        defer_shap: Optional[Callable[[ShapTask], None]] = None,
     ) -> LowLatencyInferenceResult:
         """
         Executes fast, validated inference on a single banking transaction event.
@@ -452,8 +454,13 @@ class FraudInferenceService:
             risk_level = "Low"
             decision = "ALLOW"
 
-        # Step 4: TreeSHAP Feature Drivers (reusing transformed feature array for <10ms execution)
-        shap_drivers = self._extract_top_drivers(df_input, fraud_prob, X_transformed=X_transformed)
+        if defer_shap is not None and self._booster is not None and X_transformed is not None:
+            snapshot = X_transformed.copy()
+            snapshot.setflags(write=False)
+            defer_shap(self._shap_task(snapshot))
+            shap_drivers = None
+        else:
+            shap_drivers = self._extract_top_drivers(df_input, fraud_prob, X_transformed=X_transformed)
 
         return LowLatencyInferenceResult(
             fraud_probability=fraud_prob,
@@ -468,6 +475,10 @@ class FraudInferenceService:
 
     # ── SHAP Drivers Extraction ──────────────────────────────────────────────
 
+    def _shap_task(self, matrix: np.ndarray) -> ShapTask:
+        names = self._expected_feature_names or self._feature_names or [f"f_{j}" for j in range(matrix.shape[1])]
+        return ShapTask(self._booster, tuple(names), matrix)
+
     def _extract_top_drivers(
         self,
         df_input: Union[pd.DataFrame, Dict[str, Any]],
@@ -479,19 +490,7 @@ class FraudInferenceService:
             if self._booster is not None and self._preprocessor is not None:
                 if X_transformed is None:
                     X_transformed = self._preprocessor.transform(df_input).astype(np.float32)
-                feat_names = list(self._expected_feature_names or self._feature_names or [f"f_{j}" for j in range(X_transformed.shape[1])])
-                # The load check binds the booster to this schema. predict() has
-                # already checked the transformed order and width for this row.
-                dmat = xgb.DMatrix(X_transformed, nthread=1)
-                contribs = self._booster.predict(dmat, pred_contribs=True, validate_features=False)
-                values = contribs[0, :-1]
-
-                paired = sorted(
-                    zip(feat_names, values.tolist()),
-                    key=lambda x: abs(x[1]),
-                    reverse=True,
-                )
-                return [{"feature": name, "shap_value": round(float(val), 4)} for name, val in paired[:5]]
+                return self._shap_task(X_transformed)()
         except Exception as exc:
             logger.debug(f"SHAP driver extraction error: {exc}")
 

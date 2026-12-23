@@ -8,9 +8,10 @@ guaranteeing zero training-serving skew and genuine TreeSHAP feature explainabil
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Callable, Any, Dict, List, Optional, Tuple
 
 from app.features.shared_features import build_streaming_payload_from_event
+from app.ml.inference.shap_jobs import ShapTask
 from app.ml.inference.service import FraudInferenceService, get_inference_service
 from stream_worker.config import worker_config
 from stream_worker.models.state_schemas import StreamEnrichedEvent
@@ -50,6 +51,8 @@ class FraudScoringOperator:
         self,
         event: StreamEnrichedEvent,
         graph_features: Optional[Any] = None,
+        *,
+        defer_shap: Optional[Callable[[ShapTask], None]] = None,
     ) -> Tuple[float, Optional[List[Dict[str, Any]]]]:
         """
         Runs real-time inference on the enriched stream event.
@@ -67,5 +70,6 @@ class FraudScoringOperator:
             {k: v for k, v in payload.items() if v is not None},
             redis_features=wm.to_dict() if wm else None,
             graph_features=graph_features,
+            **({"defer_shap": defer_shap} if defer_shap is not None else {}),
         )
         return float(result.fraud_probability), result.shap_drivers

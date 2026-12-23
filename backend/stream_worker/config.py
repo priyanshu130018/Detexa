@@ -26,6 +26,7 @@ class StreamWorkerConfig:
     )
 
     # ── ML Model Configuration ───────────────────────────────────────────────
+    async_shap: bool = os.getenv("ASYNC_SHAP", "true").lower() in ("true", "1", "yes")
     model_path: str = os.getenv("MODEL_PATH", "app/ml/saved")
     banking_model_filename: str = os.getenv("BANKING_MODEL_FILENAME", "banking_fraud_pipeline.pkl")
     credit_model_filename: str = os.getenv("CREDIT_MODEL_FILENAME", "banking_fraud_pipeline.pkl")
