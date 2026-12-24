@@ -34,7 +34,7 @@ def get_user_hot_features(
     category: str = Query("General", description="Current merchant category"),
     device_fingerprint: Optional[str] = Query(None, description="Current device fingerprint"),
     ip_address: Optional[str] = Query(None, description="Current IP address"),
-    country: str = Query("US", description="Current country code"),
+    country: str = Query("IN", description="Current country code"),
     fs: RedisFeatureStoreService = Depends(get_feature_store_dep),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -115,7 +115,7 @@ def get_feature_schema_metadata() -> Dict[str, Any]:
 @router.get(
     "/vector/{user_key}",
     summary="Get unified full feature vector",
-    description="Constructs and returns the complete 5-category canonical feature vector combining transaction, temporal, behavioral, Redis, and Neo4j graph features.",
+    description="Constructs and returns the complete canonical feature vector combining transaction, temporal, behavioral, Redis, and Entity Link Graph features.",
 )
 def get_unified_feature_vector(
     user_key: str,
@@ -124,7 +124,7 @@ def get_unified_feature_vector(
     category: str = Query("General"),
     device_fingerprint: Optional[str] = Query(None),
     ip_address: Optional[str] = Query(None),
-    country: str = Query("US"),
+    country: str = Query("IN"),
     fs: RedisFeatureStoreService = Depends(get_feature_store_dep),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -142,7 +142,7 @@ def get_unified_feature_vector(
         current_country=country,
     )
 
-    # Fetch Neo4j graph features
+    # Fetch Entity Link Graph features (Redis Sets + PostgreSQL)
     graph_feats = get_graph_service().get_features(
         user_id=user_key,
         current_device_fp=device_fingerprint,

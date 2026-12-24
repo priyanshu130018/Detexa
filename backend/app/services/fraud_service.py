@@ -121,22 +121,32 @@ class FraudDetectionService:
         return ip_rec
 
     def _get_or_create_model_metadata(self, version: str) -> ModelMetadata:
+        from app.core.model_metrics import build_model_metadata_payload
+
+        payload = build_model_metadata_payload()
+        resolved_name = payload["model_name"]
+        resolved_version = version or payload["version"]
+
         model_meta = self.db.query(ModelMetadata).filter(
-            ModelMetadata.model_name == "IndianBankingFraudXGBoost",
-            ModelMetadata.version == version,
+            ModelMetadata.model_name == resolved_name,
+            ModelMetadata.version == resolved_version,
         ).first()
         if not model_meta:
             model_meta = ModelMetadata(
                 id=uuid.uuid4(),
-                model_name="IndianBankingFraudXGBoost",
-                version=version,
-                algorithm="XGBoost Classifier (Indian Banking Dataset)",
-                threshold=settings.fraud_threshold,
+                model_name=resolved_name,
+                version=resolved_version,
+                algorithm=payload["algorithm"],
+                threshold=float(payload["threshold"]),
                 is_active=True,
-                metrics={"auc_roc": 0.54, "auc_pr": 0.02, "f1_score": 0.08},
+                metrics=payload["metrics"],
                 trained_at=datetime.now(timezone.utc),
             )
             self.db.add(model_meta)
+            self.db.flush()
+        elif payload["metrics"]:
+            model_meta.metrics = payload["metrics"]
+            model_meta.threshold = float(payload["threshold"])
             self.db.flush()
         return model_meta
 
@@ -145,6 +155,8 @@ class FraudDetectionService:
         Executes end-to-end banking fraud scoring, decisioning, and PostgreSQL persistence.
         """
         t0 = time.perf_counter()
+        from app.features.shared_features import enrich_indian_display_fields
+        payload = enrich_indian_display_fields(payload)
         input_hash = BankingFraudModel.hash_input(payload)
 
         # Check Redis cache
@@ -167,25 +179,42 @@ class FraudDetectionService:
 
         # 1. Fetch Real-time Sliding Window Features (Redis) & Graph Risk (Neo4j)
         user_key = customer_id_str or user_id_str or f"CUST-{uuid.uuid4().hex[:8].upper()}"
-        fs = get_feature_store()
-        redis_hot = fs.get_hot_features(
-            user_key=user_key,
-            current_amount=amt_val,
-            current_merchant=merchant_name,
-            current_category=category_name,
-            current_device=device_fp,
-            current_ip=ip_addr_str,
-            current_country=country_name,
-        )
-        gs = get_graph_service()
-        graph_risk = gs.get_features(
-            user_id=user_key,
-            current_device_fp=device_fp,
-            current_ip=ip_addr_str,
-        )
+        try:
+            fs = get_feature_store()
+            redis_hot = fs.get_hot_features(
+                user_key=user_key,
+                current_amount=amt_val,
+                current_merchant=merchant_name,
+                current_category=category_name,
+                current_device=device_fp,
+                current_ip=ip_addr_str,
+                current_country=country_name,
+            )
+        except Exception as exc:
+            logger.warning(f"Redis feature retrieval failed for {user_key} ({exc}); using fallback.")
+            redis_hot = None
+
+        try:
+            gs = get_graph_service()
+            graph_risk = gs.get_features(
+                user_id=user_key,
+                current_device_fp=device_fp,
+                current_ip=ip_addr_str,
+            )
+        except Exception as exc:
+            logger.warning(f"Graph feature retrieval failed for {user_key} ({exc}); using fallback.")
+            graph_risk = None
 
         # 2. Low-Latency ML Model Scoring with TreeSHAP
-        fraud_score, shap_features = self._model.predict(payload)
+        from app.features.shared_features import convert_inr_to_usd
+        ml_payload = dict(payload)
+        if ml_payload.get("TransactionAmt") is None and str(ml_payload.get("currency", "INR")).upper() == "INR":
+            ml_payload["TransactionAmt"] = convert_inr_to_usd(amt_val)
+        fraud_score, shap_features = self._model.predict(
+            ml_payload,
+            redis_features=redis_hot,
+            graph_features=graph_risk,
+        )
 
         # 3. Decision Engine Policy Evaluation
         txn_id = uuid.uuid4()
@@ -202,8 +231,8 @@ class FraudDetectionService:
             transaction_ref=txn_ref,
             device_fingerprint=device_fp,
             ip_address=ip_addr_str,
-            realtime_features=redis_hot.to_dict(),
-            graph_risk=graph_risk.to_dict(),
+            realtime_features=redis_hot.to_dict() if redis_hot else {},
+            graph_risk=graph_risk.to_dict() if graph_risk else {},
         )
 
         decision_outcome = get_decision_engine().evaluate(ctx)
@@ -353,6 +382,10 @@ class FraudDetectionService:
             "explanation": explanation,
             "model_version": BankingFraudModel.MODEL_VERSION,
             "latency_ms": round(latency_ms, 2),
+            "amount_inr": round(amt_val, 2),
+            "payment_mode": payload.get("payment_mode") or payload.get("transaction_type"),
+            "city": payload.get("city"),
+            "vpa": payload.get("vpa"),
         }
 
         # Cache response in Redis

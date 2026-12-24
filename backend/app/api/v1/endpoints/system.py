@@ -4,8 +4,9 @@ app/api/v1/endpoints/system.py
 System health, readiness, and ML model registry REST API endpoints.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List
+import uuid
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_admin_user, get_current_user, get_db
 from app.core.config import settings
 from app.core.logging import logger
+from app.core.model_metrics import build_model_metadata_payload, load_evaluation_results
 from app.core.redis import get_redis_client
 from app.db.models import User
 from app.db.session import engine
@@ -86,14 +88,52 @@ def readiness_probe() -> ReadinessResponse:
     "/models",
     response_model=List[ModelMetadataOut],
     summary="List Active ML Models",
-    description="Retrieve registry metadata, active algorithms, thresholds, and performance metrics for all registered AI models.",
+    description="Retrieve registry metadata, active algorithms, thresholds, and real performance metrics loaded from evaluation_results.json.",
 )
 def list_models(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> List[ModelMetadataOut]:
     repo = ModelMetadataRepository(db)
-    return repo.list_active()
+    models = repo.list_active()
+    artifact_meta = build_model_metadata_payload()
+
+    if not models:
+        return [
+            ModelMetadataOut(
+                id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
+                model_name=artifact_meta["model_name"],
+                version=artifact_meta["version"],
+                algorithm=artifact_meta["algorithm"],
+                threshold=float(artifact_meta["threshold"]),
+                is_active=True,
+                metrics=artifact_meta["metrics"],
+                trained_at=datetime.now(timezone.utc),
+            )
+        ]
+
+    # Ensure active classifier model metrics reflect current evaluation_results.json
+    enriched: List[ModelMetadataOut] = []
+    for m in models:
+        out = ModelMetadataOut.model_validate(m)
+        if "behavior" not in out.model_name.lower() and artifact_meta.get("metrics"):
+            out.metrics = dict(artifact_meta["metrics"])
+            out.threshold = float(artifact_meta["threshold"])
+            if not out.version or out.version == "2.0.0":
+                out.version = artifact_meta["version"]
+        enriched.append(out)
+    return enriched
+
+
+@router.get(
+    "/evaluation",
+    summary="Get Offline Model Evaluation Results",
+    description="Returns full held-out test metrics, split metadata, and blend comparison directly from evaluation_results.json.",
+)
+def get_model_evaluation(
+    _: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return load_evaluation_results()
 
 
 @router.get(

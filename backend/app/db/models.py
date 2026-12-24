@@ -231,6 +231,32 @@ class Transaction(Base):
     prediction = relationship("FraudPrediction", back_populates="transaction", uselist=False)
     alert = relationship("FraudAlert", back_populates="transaction", uselist=False)
 
+    @property
+    def payment_mode(self) -> str:
+        if self.transaction_type:
+            return self.transaction_type
+        if self.channel and "UPI" in self.channel.upper():
+            return "UPI"
+        return "UPI"
+
+    @property
+    def city(self) -> str:
+        from app.features.shared_features import derive_synthetic_city_for_state
+
+        if self.ip_rel is not None and getattr(self.ip_rel, "geo_city", None):
+            return str(self.ip_rel.geo_city)
+        city_name, _ = derive_synthetic_city_for_state(
+            self.state,
+            str(self.customer_id or self.transaction_ref or "detexa"),
+        )
+        return city_name
+
+    @property
+    def vpa(self) -> str:
+        from app.features.shared_features import derive_synthetic_vpa
+
+        return derive_synthetic_vpa(str(self.customer_id or self.transaction_ref or "detexa"))
+
     __table_args__ = (
         CheckConstraint("amount > 0", name="chk_positive_transaction_amount"),
         Index("ix_transactions_user_timestamp", "user_id", "timestamp"),

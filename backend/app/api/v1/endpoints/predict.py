@@ -4,6 +4,7 @@ app/api/v1/endpoints/predict.py
 AI Prediction REST API endpoints: Single/Batch Indian Banking Fraud & Behavioral Anomaly.
 """
 
+from datetime import datetime, timezone
 import logging
 from uuid import UUID
 from fastapi import Body, APIRouter, Depends, HTTPException, status
@@ -13,6 +14,8 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.shap import ShapJob
 from app.ml.inference.shap_queue import make_job, clock
+
+logger = logging.getLogger("detexa.predict")
 
 from app.api.deps import get_behavior_service, get_current_user, get_fraud_service
 from app.db.models import User
@@ -63,7 +66,7 @@ def predict_transaction(
     try:
         from app.core.realtime_broadcaster import get_realtime_broadcaster
         rb = get_realtime_broadcaster()
-        amt = data.get("transaction_amount") or data.get("amount") or 0.0
+        amt = result.amount_inr or data.get("transaction_amount") or data.get("amount") or 0.0
         rb.push_new_transaction({
             "id": result.transaction_id,
             "transaction_ref": result.transaction_ref or result.transaction_id,
@@ -71,7 +74,10 @@ def predict_transaction(
             "amount": amt,
             "transaction_amount": amt,
             "account_type": data.get("account_type", "Savings"),
-            "transaction_type": data.get("transaction_type", "UPI"),
+            "transaction_type": result.payment_mode or data.get("transaction_type", "UPI"),
+            "payment_mode": result.payment_mode or data.get("payment_mode", "UPI"),
+            "city": result.city or data.get("city"),
+            "vpa": result.vpa or data.get("vpa"),
             "channel": data.get("channel", "Mobile_App"),
             "kyc_status": data.get("kyc_status", "Verified"),
             "state": data.get("state", "Maharashtra"),
@@ -102,8 +108,8 @@ def predict_transaction(
                 "description": f"High risk {data.get('transaction_type', 'UPI')} transaction of ₹{amt:,.2f} flagged ({result.decision})",
                 "status": "open",
             })
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(f"Failed to buffer recent transaction/alert to Redis: {exc}")
 
     return result
 
@@ -173,21 +179,28 @@ def predict_realtime(
     user_key = str(payload.customer_id or payload.user_id or current_user.id)
     amt = payload.transaction_amount or payload.amount or 0.0
 
-    # Fetch live features from Redis & Neo4j
-    redis_hot = get_feature_store().get_hot_features(
-        user_key=user_key,
-        current_amount=amt,
-        current_merchant=payload.merchant,
-        current_category=payload.merchant_category or payload.category,
-        current_device=payload.device_fingerprint,
-        current_ip=payload.ip_address,
-        current_country=payload.country or "IN",
-    )
-    graph_feats = get_graph_service().get_features(
-        user_id=user_key,
-        current_device_fp=payload.device_fingerprint,
-        current_ip=payload.ip_address,
-    )
+    # Fetch live features from Redis Feature Store & Entity Link Graph with graceful degradation
+    try:
+        redis_hot = get_feature_store().get_hot_features(
+            user_key=user_key,
+            current_amount=amt,
+            current_merchant=payload.merchant,
+            current_category=payload.merchant_category or payload.category,
+            current_device=payload.device_fingerprint,
+            current_ip=payload.ip_address,
+            current_country=payload.country or "IN",
+        )
+    except Exception:
+        redis_hot = None
+
+    try:
+        graph_feats = get_graph_service().get_features(
+            user_id=user_key,
+            current_device_fp=payload.device_fingerprint,
+            current_ip=payload.ip_address,
+        )
+    except Exception:
+        graph_feats = None
 
     tasks = []
     result = get_inference_service().predict(

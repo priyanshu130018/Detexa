@@ -144,7 +144,7 @@ class TransactionIn(BaseModel):
     kyc_status: Optional[str] = Field("Verified", description="Verified, Pending, Expired")
     transaction_hour: Optional[int] = Field(None, ge=0, le=23, description="Hour of transaction (0-23)")
 
-    # Additional metadata / runtime integration
+    # Additional metadata / runtime integration & IEEE-CIS fields
     currency: Optional[str] = Field("INR", max_length=10, description="ISO Currency code")
     merchant: Optional[str] = Field("Online Merchant", max_length=150, description="Merchant name")
     category: Optional[str] = Field(None, max_length=60, description="Merchant industry category")
@@ -153,6 +153,42 @@ class TransactionIn(BaseModel):
     device_fingerprint: Optional[str] = Field(None, description="Client device fingerprint hash")
     user_agent: Optional[str] = Field(None, description="Client user agent string")
     ip_address: Optional[str] = Field(None, description="Client IP address")
+
+    # IEEE-CIS Schema & Velocity Inputs (plus synthetic Indian display enrichments)
+    TransactionAmt: Optional[float] = Field(None, gt=0, description="IEEE-CIS transaction amount (USD)")
+    TransactionDT: Optional[float] = Field(None, ge=0, description="IEEE-CIS relative event timestamp (seconds)")
+    ProductCD: Optional[str] = Field(None, description="IEEE-CIS product code (W, H, C, S, R)")
+    card1: Optional[float] = None
+    card2: Optional[float] = None
+    card3: Optional[float] = None
+    card4: Optional[str] = Field(None, description="Card network (visa, mastercard, discover, american express)")
+    card5: Optional[float] = None
+    card6: Optional[str] = Field(None, description="Card category (debit, credit)")
+    addr1: Optional[float] = None
+    addr2: Optional[float] = None
+    P_emaildomain: Optional[str] = Field(None, description="Purchaser email domain")
+    R_emaildomain: Optional[str] = Field(None, description="Recipient email domain")
+    DeviceType: Optional[str] = Field(None, description="Device type (mobile, desktop)")
+    DeviceInfo: Optional[str] = Field(None, description="Device model / OS info")
+    velocity_1h: Optional[float] = Field(None, ge=0, description="Prior transactions in last 1h")
+    velocity_24h: Optional[float] = Field(None, ge=0, description="Prior transactions in last 24h")
+    payment_mode: Optional[str] = Field(None, description="Synthetic Indian payment mode (UPI, IMPS, NEFT, Credit_Card)")
+    city: Optional[str] = Field(None, description="Synthetic Indian display city")
+    vpa: Optional[str] = Field(None, description="Synthetic Indian UPI VPA")
+
+    model_config = {"extra": "allow"}
+
+
+class TransactionPredictionSummaryOut(BaseModel):
+    id: Optional[UUID] = None
+    fraud_score: float
+    risk_level: Optional[str] = None
+    decision: str
+    shap_values: Optional[List[Dict[str, Any]]] = None
+    model_version: str
+    latency_ms: float
+
+    model_config = {"from_attributes": True, "protected_namespaces": ()}
 
 
 class TransactionOut(BaseModel):
@@ -187,6 +223,10 @@ class TransactionOut(BaseModel):
     risk_level: Optional[str] = None
     is_fraud: bool = False
     timestamp: datetime
+    payment_mode: Optional[str] = None
+    city: Optional[str] = None
+    vpa: Optional[str] = None
+    prediction: Optional[TransactionPredictionSummaryOut] = None
 
     model_config = {"from_attributes": True}
 
@@ -223,6 +263,10 @@ class FraudPredictionOut(BaseModel):
     explanation: Optional[FraudExplanationOut] = Field(None, description="AI-generated or fallback explanation based on SHAP evidence")
     model_version: str
     latency_ms: float
+    amount_inr: Optional[float] = None
+    payment_mode: Optional[str] = None
+    city: Optional[str] = None
+    vpa: Optional[str] = None
 
     model_config = {"from_attributes": True, "protected_namespaces": ()}
 

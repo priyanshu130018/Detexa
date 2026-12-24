@@ -97,7 +97,10 @@ class TransactionRepository(BaseRepository[Transaction]):
 
         total = base_q.count()
 
-        q = self.db.query(Transaction)
+        q = self.db.query(Transaction).options(
+            joinedload(Transaction.prediction),
+            joinedload(Transaction.merchant_rel),
+        )
 
         if is_fraud is not None:
             q = q.filter(Transaction.is_fraud == is_fraud)

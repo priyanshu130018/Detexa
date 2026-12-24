@@ -186,7 +186,7 @@ def get_decision_rules_policy(
             {"id": "RULE_AMOUNT", "name": "Amount Deviation Spike", "deviation_multiplier": settings.rule_max_amount_deviation, "hard_ceiling": settings.rule_max_amount_hard_limit},
             {"id": "RULE_DEVICE", "name": "Hardware Hopping / New Device", "challenge_enabled": settings.rule_enable_device_change_challenge},
             {"id": "RULE_IP_HOP", "name": "IP Hopping / Proxy", "challenge_enabled": settings.rule_enable_ip_hopping_challenge},
-            {"id": "RULE_GRAPH", "name": "Neo4j Graph Collusion", "max_shared_users": settings.rule_max_graph_shared_users, "max_risk_score": settings.rule_max_graph_risk_score},
+            {"id": "RULE_GRAPH", "name": "Entity Link Graph Collusion (Redis + PostgreSQL)", "max_shared_users": settings.rule_max_graph_shared_users, "max_risk_score": settings.rule_max_graph_risk_score},
             {"id": "RULE_DIURNAL", "name": "Nocturnal Timing Window", "night_amount_threshold": settings.rule_off_peak_night_threshold},
             {"id": "RULE_ML_SCORE", "name": "Machine Learning Score Tiers", "allow": settings.decision_threshold_allow, "challenge": settings.decision_threshold_challenge, "review": settings.decision_threshold_review},
         ],
