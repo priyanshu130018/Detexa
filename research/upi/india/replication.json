@@ -1,0 +1,163 @@
+{
+  "seed": 20261218,
+  "results": {
+    "original": {
+      "rows": 104696,
+      "fraud": 299,
+      "TP": 59,
+      "FP": 618,
+      "TN": 103779,
+      "FN": 240,
+      "precision": 0.08714918759231906,
+      "recall": 0.19732441471571907,
+      "F1": 0.12090163934426229,
+      "FPR": 0.005919710336503923,
+      "FP100k": 591.9710336503923,
+      "AP": 0.05486266361862772,
+      "PR_AUC": 0.05272901520866926,
+      "ROC": 0.8175396222735165,
+      "Brier": 0.002772180385351469,
+      "ECE": 0.0002557454137100127,
+      "total_INR": 765456.84,
+      "flagged_INR": 317240.38,
+      "value_recall": 0.4144458099035342,
+      "incidents": 203,
+      "detected": 48,
+      "incident_recall": 0.23645320197044334,
+      "scenario": {
+        "investment_scam": {
+          "total": 62,
+          "caught": 20,
+          "recall": 0.3225806451612903,
+          "gross": 286697.24,
+          "captured": 130376.29
+        },
+        "merchant_scam": {
+          "total": 56,
+          "caught": 7,
+          "recall": 0.125,
+          "gross": 59849.05,
+          "captured": 20184.8
+        },
+        "impersonation": {
+          "total": 59,
+          "caught": 13,
+          "recall": 0.22033898305084745,
+          "gross": 192709.38,
+          "captured": 52562.73
+        },
+        "unobserved_other": {
+          "total": 26,
+          "caught": 0,
+          "recall": 0.0,
+          "gross": 21138.38,
+          "captured": 0.0
+        },
+        "misdirected_qr": {
+          "total": 53,
+          "caught": 6,
+          "recall": 0.11320754716981132,
+          "gross": 72985.79,
+          "captured": 35160.56
+        },
+        "account_takeover": {
+          "total": 43,
+          "caught": 13,
+          "recall": 0.3023255813953488,
+          "gross": 132077.0,
+          "captured": 78956.0
+        }
+      },
+      "P250": 0.128,
+      "R250": 0.10702341137123746,
+      "INR250": 243605.51,
+      "recall_0.1pct": 0.08361204013377926,
+      "recall_0.5pct": 0.19063545150501673,
+      "recall_1pct": 0.23411371237458195,
+      "first_hits": 9,
+      "first_recall": 0.04433497536945813,
+      "first_at_250": 5,
+      "first_gross_INR": 486612.95,
+      "first_flagged_INR": 81731.34
+    },
+    "combined_reports": {
+      "rows": 104696,
+      "fraud": 299,
+      "TP": 74,
+      "FP": 558,
+      "TN": 103839,
+      "FN": 225,
+      "precision": 0.11708860759493671,
+      "recall": 0.24749163879598662,
+      "F1": 0.158968850698174,
+      "FPR": 0.005344981177620047,
+      "FP100k": 534.4981177620047,
+      "AP": 0.09927469157141551,
+      "PR_AUC": 0.09755278123511947,
+      "ROC": 0.8448768838197819,
+      "Brier": 0.0027004369786255466,
+      "ECE": 0.00022388957706857604,
+      "total_INR": 765456.84,
+      "flagged_INR": 393409.11,
+      "value_recall": 0.5139533536600183,
+      "incidents": 203,
+      "detected": 60,
+      "incident_recall": 0.2955665024630542,
+      "scenario": {
+        "investment_scam": {
+          "total": 62,
+          "caught": 23,
+          "recall": 0.3709677419354839,
+          "gross": 286697.24,
+          "captured": 138849.0
+        },
+        "merchant_scam": {
+          "total": 56,
+          "caught": 10,
+          "recall": 0.17857142857142858,
+          "gross": 59849.05,
+          "captured": 34200.1
+        },
+        "impersonation": {
+          "total": 59,
+          "caught": 17,
+          "recall": 0.288135593220339,
+          "gross": 192709.38,
+          "captured": 84217.45
+        },
+        "unobserved_other": {
+          "total": 26,
+          "caught": 0,
+          "recall": 0.0,
+          "gross": 21138.38,
+          "captured": 0.0
+        },
+        "misdirected_qr": {
+          "total": 53,
+          "caught": 8,
+          "recall": 0.1509433962264151,
+          "gross": 72985.79,
+          "captured": 39655.56
+        },
+        "account_takeover": {
+          "total": 43,
+          "caught": 16,
+          "recall": 0.37209302325581395,
+          "gross": 132077.0,
+          "captured": 96487.0
+        }
+      },
+      "P250": 0.192,
+      "R250": 0.1605351170568562,
+      "INR250": 317091.39,
+      "recall_0.1pct": 0.13377926421404682,
+      "recall_0.5pct": 0.2408026755852843,
+      "recall_1pct": 0.31438127090301005,
+      "first_hits": 23,
+      "first_recall": 0.11330049261083744,
+      "first_at_250": 9,
+      "first_gross_INR": 486612.95,
+      "first_flagged_INR": 152164.87
+    }
+  }
+}

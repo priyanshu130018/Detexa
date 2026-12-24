@@ -1,0 +1,13 @@
+{
+  "seed": 20251217,
+  "rows": 600000,
+  "sha256": {
+    "customers.csv": "7fcb180cc3e1674bad5db2fd3f65b0c4d99a7abce0baa814d62f664880238bb1",
+    "devices.csv": "11e38b895eaf81be9c1902f34fb40f50f1c3688e6bb16b814899414412ca7698",
+    "events.csv": "29086832a833ddd9d3e76c3c84877f7b2769adaeaa8fe0ac17e4838ebaeb922e",
+    "features.csv": "d29bb1591113292ed3865f24d8cb8e701dd4f372fd3da92fdc0b4e5abd366384",
+    "labels.csv": "5d41a981660f895788ef113e3c5bc4c0cd5ea39251af261bb179c1f996ef9831",
+    "recipients.csv": "474eba651d55582a7201f7db23e8f020db95e47828f5bbdae824491acc2ccb90",
+    "results.csv": "08ce8972e5376549c6fa06b72fa65d3952dac390d4e521515cd4b2bca7b01af2"
+  }
+}

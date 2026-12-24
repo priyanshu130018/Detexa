@@ -1,0 +1,644 @@
+{
+  "results": {
+    "original": {
+      "select": {
+        "rows": 89819,
+        "fraud": 216,
+        "TP": 39,
+        "FP": 448,
+        "TN": 89155,
+        "FN": 177,
+        "precision": 0.08008213552361396,
+        "recall": 0.18055555555555555,
+        "F1": 0.11095305832147938,
+        "FPR": 0.004999832594890796,
+        "FP100k": 499.9832594890796,
+        "AP": 0.0657767058314248,
+        "PR_AUC": 0.06276449154776308,
+        "ROC": 0.8284638855511203,
+        "Brier": 0.0023203864247522553,
+        "ECE": 0.0002825255638630423,
+        "total_INR": 816549.34,
+        "flagged_INR": 198299.0,
+        "value_recall": 0.24284999115913805,
+        "incidents": 156,
+        "detected": 33,
+        "incident_recall": 0.21153846153846154,
+        "scenario": {
+          "account_takeover": {
+            "total": 32,
+            "caught": 9,
+            "recall": 0.28125,
+            "gross": 104791.69,
+            "captured": 37808.0
+          },
+          "investment_scam": {
+            "total": 48,
+            "caught": 9,
+            "recall": 0.1875,
+            "gross": 441550.27,
+            "captured": 119834.0
+          },
+          "merchant_scam": {
+            "total": 39,
+            "caught": 6,
+            "recall": 0.15384615384615385,
+            "gross": 26140.15,
+            "captured": 6240.0
+          },
+          "impersonation": {
+            "total": 43,
+            "caught": 10,
+            "recall": 0.23255813953488372,
+            "gross": 210017.78,
+            "captured": 30553.0
+          },
+          "unobserved_other": {
+            "total": 31,
+            "caught": 2,
+            "recall": 0.06451612903225806,
+            "gross": 16732.68,
+            "captured": 1610.0
+          },
+          "misdirected_qr": {
+            "total": 23,
+            "caught": 3,
+            "recall": 0.13043478260869565,
+            "gross": 17316.77,
+            "captured": 2254.0
+          }
+        },
+        "P250": 0.104,
+        "R250": 0.12037037037037036,
+        "INR250": 151399.0,
+        "recall_0.1pct": 0.0787037037037037,
+        "recall_0.5pct": 0.18055555555555555,
+        "recall_1pct": 0.25,
+        "first_hits": 7,
+        "first_recall": 0.04487179487179487,
+        "first_at_250": 2,
+        "first_gross_INR": 650252.76,
+        "first_flagged_INR": 55910.0
+      },
+      "May": {
+        "rows": 108211,
+        "fraud": 322,
+        "TP": 61,
+        "FP": 610,
+        "TN": 107279,
+        "FN": 261,
+        "precision": 0.09090909090909091,
+        "recall": 0.18944099378881987,
+        "F1": 0.1228600201409869,
+        "FPR": 0.005653959161731038,
+        "FP100k": 565.3959161731038,
+        "AP": 0.07470469361266509,
+        "PR_AUC": 0.07249027063147705,
+        "ROC": 0.831702487644162,
+        "Brier": 0.002851912333766394,
+        "ECE": 0.00031904020961976066,
+        "total_INR": 1070553.8,
+        "flagged_INR": 277277.65,
+        "value_recall": 0.25900393796182875,
+        "incidents": 223,
+        "detected": 47,
+        "incident_recall": 0.21076233183856502,
+        "scenario": {
+          "impersonation": {
+            "total": 59,
+            "caught": 11,
+            "recall": 0.1864406779661017,
+            "gross": 389535.12,
+            "captured": 61120.0
+          },
+          "account_takeover": {
+            "total": 83,
+            "caught": 24,
+            "recall": 0.2891566265060241,
+            "gross": 241978.27,
+            "captured": 87129.32
+          },
+          "unobserved_other": {
+            "total": 37,
+            "caught": 0,
+            "recall": 0.0,
+            "gross": 62664.94,
+            "captured": 0.0
+          },
+          "investment_scam": {
+            "total": 42,
+            "caught": 9,
+            "recall": 0.21428571428571427,
+            "gross": 255578.14,
+            "captured": 79808.33
+          },
+          "merchant_scam": {
+            "total": 49,
+            "caught": 10,
+            "recall": 0.20408163265306123,
+            "gross": 33575.45,
+            "captured": 13121.0
+          },
+          "misdirected_qr": {
+            "total": 52,
+            "caught": 7,
+            "recall": 0.1346153846153846,
+            "gross": 87221.88,
+            "captured": 36099.0
+          }
+        },
+        "P250": 0.184,
+        "R250": 0.14285714285714285,
+        "INR250": 228428.55,
+        "recall_0.1pct": 0.10248447204968944,
+        "recall_0.5pct": 0.18633540372670807,
+        "recall_1pct": 0.2267080745341615,
+        "first_hits": 7,
+        "first_recall": 0.03139013452914798,
+        "first_at_250": 3,
+        "first_gross_INR": 779669.71,
+        "first_flagged_INR": 45726.0
+      },
+      "June": {
+        "rows": 104785,
+        "fraud": 294,
+        "TP": 59,
+        "FP": 609,
+        "TN": 103882,
+        "FN": 235,
+        "precision": 0.08832335329341318,
+        "recall": 0.20068027210884354,
+        "F1": 0.12266112266112267,
+        "FPR": 0.00582825315098908,
+        "FP100k": 582.825315098908,
+        "AP": 0.0720146855612142,
+        "PR_AUC": 0.06956822681534859,
+        "ROC": 0.843418991851461,
+        "Brier": 0.002695433103831916,
+        "ECE": 0.0003411464905973961,
+        "total_INR": 782073.47,
+        "flagged_INR": 298672.59,
+        "value_recall": 0.3818983784221705,
+        "incidents": 212,
+        "detected": 46,
+        "incident_recall": 0.2169811320754717,
+        "scenario": {
+          "impersonation": {
+            "total": 64,
+            "caught": 12,
+            "recall": 0.1875,
+            "gross": 196203.58,
+            "captured": 83772.0
+          },
+          "misdirected_qr": {
+            "total": 57,
+            "caught": 8,
+            "recall": 0.14035087719298245,
+            "gross": 51878.13,
+            "captured": 7667.57
+          },
+          "investment_scam": {
+            "total": 46,
+            "caught": 10,
+            "recall": 0.21739130434782608,
+            "gross": 215084.58,
+            "captured": 55795.23
+          },
+          "account_takeover": {
+            "total": 74,
+            "caught": 23,
+            "recall": 0.3108108108108108,
+            "gross": 272502.24,
+            "captured": 143703.79
+          },
+          "merchant_scam": {
+            "total": 45,
+            "caught": 6,
+            "recall": 0.13333333333333333,
+            "gross": 43024.94,
+            "captured": 7734.0
+          },
+          "unobserved_other": {
+            "total": 8,
+            "caught": 0,
+            "recall": 0.0,
+            "gross": 3380.0,
+            "captured": 0.0
+          }
+        },
+        "P250": 0.156,
+        "R250": 0.1326530612244898,
+        "INR250": 233187.03,
+        "recall_0.1pct": 0.1054421768707483,
+        "recall_0.5pct": 0.19387755102040816,
+        "recall_1pct": 0.24149659863945577,
+        "first_hits": 10,
+        "first_recall": 0.04716981132075472,
+        "first_at_250": 3,
+        "first_gross_INR": 532096.32,
+        "first_flagged_INR": 80258.05
+      },
+      "ms": [
+        1.07125,
+        1.342845,
+        1.4488129999999997
+      ],
+      "threshold": 0.03551838149134957,
+      "raw_Brier": 0.0027092915952780135,
+      "features": [
+        "amount_paise",
+        "merchant",
+        "qr",
+        "intent",
+        "hour_ist",
+        "weekend",
+        "account_age_days",
+        "prior_count",
+        "prior_1h",
+        "prior_24h",
+        "prior_30d",
+        "known_failures_24h",
+        "prior_mean_paise",
+        "amount_to_prior_mean",
+        "seconds_since_prior",
+        "cold_start",
+        "pair_count",
+        "new_recipient",
+        "recipient_24h",
+        "recipient_30d",
+        "device_count",
+        "unfamiliar_device"
+      ]
+    },
+    "combined_reports": {
+      "select": {
+        "rows": 89819,
+        "fraud": 216,
+        "TP": 53,
+        "FP": 403,
+        "TN": 89200,
+        "FN": 163,
+        "precision": 0.1162280701754386,
+        "recall": 0.24537037037037038,
+        "F1": 0.15773809523809523,
+        "FPR": 0.004497617267278997,
+        "FP100k": 449.7617267278997,
+        "AP": 0.12456455189852765,
+        "PR_AUC": 0.12313676283251034,
+        "ROC": 0.8596222390040676,
+        "Brier": 0.0022349955754153647,
+        "ECE": 0.0002997067797750053,
+        "total_INR": 816549.34,
+        "flagged_INR": 325408.01,
+        "value_recall": 0.39851604068408164,
+        "incidents": 156,
+        "detected": 42,
+        "incident_recall": 0.2692307692307692,
+        "scenario": {
+          "account_takeover": {
+            "total": 32,
+            "caught": 10,
+            "recall": 0.3125,
+            "gross": 104791.69,
+            "captured": 40662.7
+          },
+          "investment_scam": {
+            "total": 48,
+            "caught": 12,
+            "recall": 0.25,
+            "gross": 441550.27,
+            "captured": 227801.31
+          },
+          "merchant_scam": {
+            "total": 39,
+            "caught": 10,
+            "recall": 0.2564102564102564,
+            "gross": 26140.15,
+            "captured": 7395.0
+          },
+          "impersonation": {
+            "total": 43,
+            "caught": 16,
+            "recall": 0.37209302325581395,
+            "gross": 210017.78,
+            "captured": 44238.0
+          },
+          "unobserved_other": {
+            "total": 31,
+            "caught": 0,
+            "recall": 0.0,
+            "gross": 16732.68,
+            "captured": 0.0
+          },
+          "misdirected_qr": {
+            "total": 23,
+            "caught": 5,
+            "recall": 0.21739130434782608,
+            "gross": 17316.77,
+            "captured": 5311.0
+          }
+        },
+        "P250": 0.16,
+        "R250": 0.18518518518518517,
+        "INR250": 194918.01,
+        "recall_0.1pct": 0.1574074074074074,
+        "recall_0.5pct": 0.25462962962962965,
+        "recall_1pct": 0.30092592592592593,
+        "first_hits": 16,
+        "first_recall": 0.10256410256410256,
+        "first_at_250": 8,
+        "first_gross_INR": 650252.76,
+        "first_flagged_INR": 179535.01
+      },
+      "May": {
+        "rows": 108211,
+        "fraud": 322,
+        "TP": 85,
+        "FP": 597,
+        "TN": 107292,
+        "FN": 237,
+        "precision": 0.12463343108504399,
+        "recall": 0.2639751552795031,
+        "F1": 0.1693227091633466,
+        "FPR": 0.00553346495008759,
+        "FP100k": 553.346495008759,
+        "AP": 0.163879988512337,
+        "PR_AUC": 0.161893990471961,
+        "ROC": 0.8572638694853676,
+        "Brier": 0.0026880312750417125,
+        "ECE": 0.0004324113304269518,
+        "total_INR": 1070553.8,
+        "flagged_INR": 408822.2,
+        "value_recall": 0.38187917319054865,
+        "incidents": 223,
+        "detected": 65,
+        "incident_recall": 0.2914798206278027,
+        "scenario": {
+          "impersonation": {
+            "total": 59,
+            "caught": 20,
+            "recall": 0.3389830508474576,
+            "gross": 389535.12,
+            "captured": 87322.71
+          },
+          "account_takeover": {
+            "total": 83,
+            "caught": 31,
+            "recall": 0.37349397590361444,
+            "gross": 241978.27,
+            "captured": 175753.32
+          },
+          "unobserved_other": {
+            "total": 37,
+            "caught": 0,
+            "recall": 0.0,
+            "gross": 62664.94,
+            "captured": 0.0
+          },
+          "investment_scam": {
+            "total": 42,
+            "caught": 10,
+            "recall": 0.23809523809523808,
+            "gross": 255578.14,
+            "captured": 89748.36
+          },
+          "merchant_scam": {
+            "total": 49,
+            "caught": 13,
+            "recall": 0.2653061224489796,
+            "gross": 33575.45,
+            "captured": 14907.0
+          },
+          "misdirected_qr": {
+            "total": 52,
+            "caught": 11,
+            "recall": 0.21153846153846154,
+            "gross": 87221.88,
+            "captured": 41090.81
+          }
+        },
+        "P250": 0.256,
+        "R250": 0.19875776397515527,
+        "INR250": 303470.71,
+        "recall_0.1pct": 0.16459627329192547,
+        "recall_0.5pct": 0.2422360248447205,
+        "recall_1pct": 0.3167701863354037,
+        "first_hits": 26,
+        "first_recall": 0.11659192825112108,
+        "first_at_250": 11,
+        "first_gross_INR": 779669.71,
+        "first_flagged_INR": 171814.03
+      },
+      "June": {
+        "rows": 104785,
+        "fraud": 294,
+        "TP": 67,
+        "FP": 588,
+        "TN": 103903,
+        "FN": 227,
+        "precision": 0.10229007633587786,
+        "recall": 0.22789115646258504,
+        "F1": 0.14120126448893572,
+        "FPR": 0.00562727890440325,
+        "FP100k": 562.7278904403249,
+        "AP": 0.12061730229646514,
+        "PR_AUC": 0.11994443616389452,
+        "ROC": 0.8626340373551685,
+        "Brier": 0.002613657155308132,
+        "ECE": 0.0003255756217180838,
+        "total_INR": 782073.47,
+        "flagged_INR": 326796.99,
+        "value_recall": 0.4178597056872419,
+        "incidents": 212,
+        "detected": 51,
+        "incident_recall": 0.24056603773584906,
+        "scenario": {
+          "impersonation": {
+            "total": 64,
+            "caught": 14,
+            "recall": 0.21875,
+            "gross": 196203.58,
+            "captured": 101452.0
+          },
+          "misdirected_qr": {
+            "total": 57,
+            "caught": 6,
+            "recall": 0.10526315789473684,
+            "gross": 51878.13,
+            "captured": 8317.0
+          },
+          "investment_scam": {
+            "total": 46,
+            "caught": 11,
+            "recall": 0.2391304347826087,
+            "gross": 215084.58,
+            "captured": 56249.23
+          },
+          "account_takeover": {
+            "total": 74,
+            "caught": 27,
+            "recall": 0.36486486486486486,
+            "gross": 272502.24,
+            "captured": 147684.76
+          },
+          "merchant_scam": {
+            "total": 45,
+            "caught": 9,
+            "recall": 0.2,
+            "gross": 43024.94,
+            "captured": 13094.0
+          },
+          "unobserved_other": {
+            "total": 8,
+            "caught": 0,
+            "recall": 0.0,
+            "gross": 3380.0,
+            "captured": 0.0
+          }
+        },
+        "P250": 0.192,
+        "R250": 0.16326530612244897,
+        "INR250": 299783.53,
+        "recall_0.1pct": 0.1292517006802721,
+        "recall_0.5pct": 0.21768707482993196,
+        "recall_1pct": 0.3163265306122449,
+        "first_hits": 17,
+        "first_recall": 0.08018867924528301,
+        "first_at_250": 10,
+        "first_gross_INR": 532096.32,
+        "first_flagged_INR": 110908.02
+      },
+      "ms": [
+        2.5929,
+        3.445385,
+        3.7300209999999976
+      ],
+      "threshold": 0.04212818190107164,
+      "raw_Brier": null,
+      "features": [
+        "amount_paise",
+        "merchant",
+        "qr",
+        "intent",
+        "hour_ist",
+        "weekend",
+        "account_age_days",
+        "prior_count",
+        "prior_1h",
+        "prior_24h",
+        "prior_30d",
+        "known_failures_24h",
+        "prior_mean_paise",
+        "amount_to_prior_mean",
+        "seconds_since_prior",
+        "cold_start",
+        "pair_count",
+        "new_recipient",
+        "recipient_24h",
+        "recipient_30d",
+        "device_count",
+        "unfamiliar_device",
+        "distinct_payers",
+        "payer_acquisition_rate",
+        "new_payer_share",
+        "repeat_history",
+        "device_share",
+        "device_gap",
+        "pair_gap",
+        "same_last_recipient",
+        "same_last_device",
+        "cat_bills",
+        "cat_food",
+        "cat_grocery",
+        "cat_person",
+        "cat_retail",
+        "cat_services",
+        "cat_transport",
+        "category_deviation",
+        "payer_deviation",
+        "payer_type_deviation",
+        "payee_deviation",
+        "acquisition_30d",
+        "new_share_30d",
+        "repeat_30d",
+        "acquisition_60d",
+        "infrequent_30d",
+        "recent_device_share",
+        "pair_recency",
+        "outside_recent_pair",
+        "mature_new_5",
+        "mature_new_20",
+        "prior_confirmed_payers",
+        "confirmed_share"
+      ]
+    }
+  },
+  "paired_delta_pp": [
+    [
+      0.46290962621607784,
+      6.4819444444444425
+    ],
+    [
+      -0.7300611850579648,
+      6.34933906673037
+    ],
+    [
+      -0.07147810910946856,
+      0.03295180064042931
+    ],
+    [
+      -0.8312408145430762,
+      9.331391668095922
+    ]
+  ],
+  "shuffle": {
+    "amount_paise": {
+      "AP_loss": 0.010524210006501722,
+      "first_hits_lost": 1
+    },
+    "prior_1h": {
+      "AP_loss": 0.06961762133104638,
+      "first_hits_lost": 1
+    },
+    "pair_count": {
+      "AP_loss": 0.031790731127041866,
+      "first_hits_lost": 7
+    },
+    "recipient_30d": {
+      "AP_loss": 0.010892866182168573,
+      "first_hits_lost": -2
+    },
+    "payer_acquisition_rate": {
+      "AP_loss": 0.004311739832297629,
+      "first_hits_lost": -1
+    },
+    "new_payer_share": {
+      "AP_loss": 0.009281239642503616,
+      "first_hits_lost": 5
+    },
+    "device_share": {
+      "AP_loss": 0.0022393211078222536,
+      "first_hits_lost": -2
+    },
+    "same_last_recipient": {
+      "AP_loss": 0.03386226618746306,
+      "first_hits_lost": -1
+    },
+    "new_share_30d": {
+      "AP_loss": 0.0007286180349222321,
+      "first_hits_lost": 0
+    },
+    "recent_device_share": {
+      "AP_loss": 0.0021208330625692162,
+      "first_hits_lost": -1
+    },
+    "prior_confirmed_payers": {
+      "AP_loss": 0.0008482829221824334,
+      "first_hits_lost": 1
+    },
+    "confirmed_share": {
+      "AP_loss": 0.008635133425564503,
+      "first_hits_lost": 3
+    }
+  }
+}
