@@ -16,10 +16,29 @@ from app.core.config import settings
 class TestKafkaIntegration:
     @classmethod
     def setup_class(cls):
-        cls.bootstrap = settings.kafka_bootstrap_servers
-        if not cls.bootstrap or cls.bootstrap == "localhost:9092":
-            # Check fallback in container
-            cls.bootstrap = "kafka:9092"
+        cls.bootstrap = settings.kafka_bootstrap_servers or "localhost:9092"
+        try:
+            p = KafkaProducer(
+                bootstrap_servers=cls.bootstrap.split(","),
+                api_version=(3, 7, 0),
+                request_timeout_ms=1500,
+                max_block_ms=1500,
+            )
+            p.partitions_for("detexa.transactions.raw")
+            p.close()
+        except Exception:
+            try:
+                p = KafkaProducer(
+                    bootstrap_servers=["kafka:9092"],
+                    api_version=(3, 7, 0),
+                    request_timeout_ms=1500,
+                    max_block_ms=1500,
+                )
+                p.partitions_for("detexa.transactions.raw")
+                p.close()
+                cls.bootstrap = "kafka:9092"
+            except Exception as exc:
+                pytest.skip(f"Live Kafka broker not accessible: {exc}")
 
     def test_kafka_produce_and_consume_event(self):
         topic = "detexa.transactions.raw"
