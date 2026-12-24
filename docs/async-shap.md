@@ -28,7 +28,11 @@ cannot schedule another job for an existing prediction. Kafka events can
 contain null SHAP fields. Read the saved prediction for the completed result.
 Workers update only explanation fields on predictions and alerts.
 
-Workers claim up to 16 rows with SKIP LOCKED. A 60-second lease permits
+Workers start with 16 rows using SKIP LOCKED. Each full batch doubles
+the next claim up to 64. Smaller batches halve the limit down to 16.
+Successful PostgreSQL batches use a fenced UPDATE FROM VALUES, plus
+two set-based writes for stream predictions and alerts in the same
+transaction. Mixed failures retain per-job retry handling. A 60-second lease permits
 recovery after a crash. Execution is at least once. Only the current lease
 holder can commit a result. Computation failures retry after 1, 2, 4 and
 8 seconds. A fifth failure or expired fifth lease marks the job failed.
@@ -41,6 +45,41 @@ jobs after five minutes. Saved predictions retain their explanations.
 Monitor queued count, overdue leases, disk usage and failures. The queue has
 no admission limit. Alert on sustained backlog growth and collect failure
 counts before cleanup. Worker heartbeats only indicate a responsive loop.
+
+## Monitor queue health
+
+Administrators can poll `GET /api/v1/system/shap-queue` every 30 seconds.
+The response contains aggregate counts and no transaction data.
+`backlog` sums queued and running jobs. `delayed` counts queued jobs with a
+future due time. `expired_leases` counts running jobs eligible for recovery.
+`oldest_due_seconds` measures time since eligibility, excluding future
+retries and current leases. `retried` counts retained jobs claimed more
+than once. Ready, failed and retried counts can fall after cleanup.
+Investigate any failures and any continuing upward trend in oldest due
+time. Avoid per-payment polling of this endpoint as it scans retained rows.
+
+## Authenticated HTTP benchmark
+
+On a disposable Compose stack with four shap-worker replicas, run
+`docker compose exec -T backend python - < scripts/benchmark_shap_http.py`
+from a shell supporting stdin redirection. The client registers one user
+per rate and sends UPI requests to the deferred realtime API. Each window
+lasts 60 seconds. Up to 96 HTTP requests run concurrently. The client
+counts arrivals beyond that limit as unsent. After the window it verifies
+five persisted drivers for every ticket and retrieves a sample through
+the authenticated polling endpoint. Drain timing includes 500 ms polling.
+The test covers HTTP, live feature lookup, scoring, enqueue and distributed
+TreeSHAP delivery on one Docker host. It bypasses Nginx and Kafka.
+
+| Scheduled TPS | Scheduled | Unsent | Sent and completed | Ready at 60 s | HTTP p95 ms | Completed/s incl. drain |
+|---|---:|---:|---:|---:|---:|---:|
+| 500 | 30,000 | 21,517 | 8,483 | 8,369 | 1,395 | 138.3 |
+| 1,000 | 60,000 | 51,251 | 8,749 | 8,628 | 896 | 143.3 |
+
+There were no HTTP failures or inline fallbacks in the corrected runs.
+Neither target was sustained. HTTP latency measures time from submission
+to ticket receipt. Throughput counts all verified tickets over total time.
+The shared host and bounded load generator limit capacity conclusions.
 
 ## Load and crash benchmark
 
@@ -66,6 +105,27 @@ Both runs recovered 8/8 abandoned jobs and finished all 45,000 submitted
 jobs each. Host load varied and some tests overlapped the initial run.
 These single runs cannot isolate the index effect. Neither sustained
 the offered rates. Measure across hosts before sizing production workers.
+
+### Batched delivery measurements
+
+The six-process queue harness with a 64-job limit recovered all eight
+abandoned jobs, then completed 15,000 jobs in 60.02 seconds and 30,000 in
+110.13 seconds. The 30-second windows finished with 7,888 and 21,764 jobs
+outstanding respectively. Effective rates of 249.9 and 272.4 jobs/s were
+below the previous 291.0 and 347.1 measurements on a different run.
+
+To isolate database cost, alternate the previous and current finish
+functions on the same local PostgreSQL instance. Preclaim 1,024 API jobs
+per pass with a 1,716-byte snapshot each. Time only completion transactions
+with five precomputed drivers and verify each stored result afterwards.
+Two passes per implementation gave these ranges in results per second.
+
+| Batch | Previous | Batched |
+|---|---:|---:|
+| 16 | 1,098-1,156 | 1,956-2,075 |
+| 64 | 1,273-1,416 | 3,292-3,898 |
+
+The write improvement alone does not establish higher overall throughput.
 
 ## Historical in-process benchmark
 

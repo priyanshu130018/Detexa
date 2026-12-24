@@ -2,9 +2,9 @@ name: Detexa CI/CD Pipeline
 
 on:
   push:
-    branches: [main, master, dev, develop, 'codex/**']
+    branches: [real-time, main, master, dev, develop, 'codex/**']
   pull_request:
-    branches: [main, master, dev, develop]
+    branches: [real-time, main, master, dev, develop]
   workflow_dispatch:
 
 permissions:
@@ -139,7 +139,7 @@ jobs:
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs --no-color --tail 60 db-migrate kafka-volume-init kafka streaming-worker backend
+          docker compose logs --no-color --tail 60 db-migrate kafka-volume-init kafka streaming-worker shap-worker backend
       - name: Remove disposable services and volumes
         if: always()
         run: docker compose down --volumes --remove-orphans

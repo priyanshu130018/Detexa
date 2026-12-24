@@ -155,3 +155,28 @@ def test_committed_prediction_and_alert_receive_same_drivers(tmp_path, monkeypat
         assert prediction.fraud_score == result["fraud_score"]
         assert prediction.decision.value == result["decision"]
     sink.engine.dispose()
+
+
+def test_queue_monitor(client, auth_headers, db_session, test_user):
+    url = "/api/v1/system/shap-queue"
+    assert client.get(url).status_code in (401, 403)
+    service = get_inference_service()
+    tasks = []
+    service.predict({"transaction_amount": 100}, defer_shap=tasks.append)
+    now = clock(db_session)
+    for state, delay, attempts in [
+        ("running", -10, 2), ("queued", 60, 1), ("failed", 0, 5),
+        ("ready", 0, 1), ("queued", -20, 0),
+    ]:
+        job = make_job(tasks[0], service.MODEL_VERSION, owner_id=test_user.id,
+                       now=now + timedelta(seconds=delay))
+        job.state, job.attempts = state, attempts
+        db_session.add(job)
+    db_session.flush()
+    stats = client.get(url, headers=auth_headers).json()
+    assert stats.pop("oldest_due_seconds") >= 20
+    assert stats == dict(queued=2, running=1, backlog=3, delayed=1,
+                         expired_leases=1, retried=2, ready=1, failed=1)
+    test_user.is_admin = False
+    db_session.flush()
+    assert client.get(url, headers=auth_headers).status_code == 403

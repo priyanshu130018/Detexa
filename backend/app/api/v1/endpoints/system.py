@@ -109,3 +109,10 @@ def get_model_drift(
     from app.ml.drift import compute_live_drift_report
 
     return compute_live_drift_report(db=db, limit=min(max(1, window_size), 10000))
+
+
+@router.get("/shap-queue", summary="Inspect retained SHAP jobs and due work")
+def shap_queue_health(db: Session = Depends(get_db),
+                      admin: User = Depends(get_current_admin_user)):
+    from app.ml.inference.shap_queue import queue_stats
+    return queue_stats(db)

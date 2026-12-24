@@ -6,7 +6,7 @@ import logging
 import uuid
 
 import numpy as np
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, column, delete, func, select, update, values
 
 from app.db.models import FraudAlert, FraudPrediction
 from app.db.shap import ShapJob
@@ -62,10 +62,67 @@ def claim(factory, size=16, lease_seconds=LEASE_SECONDS):
     return token, ready
 
 
+def queue_stats(db):
+    """One consistent snapshot. Terminal counts cover retained jobs only."""
+    now = clock(db)
+    queued = ShapJob.state == "queued"
+    running = ShapJob.state == "running"
+    due = ShapJob.available_at <= now
+    count = func.count()
+    row = db.execute(select(
+        count.filter(queued).label("queued"),
+        count.filter(running).label("running"),
+        count.filter(queued & ~due).label("delayed"),
+        count.filter(running & due).label("expired_leases"),
+        count.filter(ShapJob.state == "failed").label("failed"),
+        count.filter(ShapJob.state == "ready").label("ready"),
+        count.filter(ShapJob.attempts > 1).label("retried"),
+        func.min(ShapJob.available_at).filter((queued | running) & due).label("oldest"),
+    )).one()
+    result = dict(row._mapping)
+    oldest = result.pop("oldest")
+    result["backlog"] = row.queued + row.running
+    result["oldest_due_seconds"] = (
+        (now - oldest.replace(tzinfo=oldest.tzinfo or timezone.utc)).total_seconds()
+        if oldest else 0
+    )
+    return result
+
+
+def _deliver_batch(db, token, results, now):
+    """Fence and complete a batch in one UPDATE, then publish stream results atomically."""
+    jobs = ShapJob.__table__
+    data = values(column("job_id", jobs.c.id.type), column("drivers", jobs.c.result.type),
+                  name="batch").data(list(results.items()))
+    delivered = db.execute(update(jobs).where(
+        jobs.c.id == data.c.job_id, jobs.c.lease == token,
+        jobs.c.state == "running", jobs.c.available_at > now,
+    ).values(state="ready", lease=None, error=None, features=None, expires_at=now + TTL,
+             result=case((jobs.c.prediction_id.is_(None), data.c.drivers.cast(jobs.c.result.type))))
+        .returning(jobs.c.id, jobs.c.prediction_id, jobs.c.model_version)).all()
+    stream = [(r.prediction_id, r.model_version, results[r.id])
+              for r in delivered if r.prediction_id is not None]
+    if stream:
+        pred = FraudPrediction.__table__
+        alert = FraudAlert.__table__
+        rows = values(column("target", pred.c.id.type), column("version", pred.c.model_version.type),
+                      column("drivers", pred.c.shap_values.type), name="batch").data(stream)
+        changed = db.execute(update(pred).where(
+            pred.c.id == rows.c.target, pred.c.model_version == rows.c.version,
+        ).values(shap_values=rows.c.drivers.cast(pred.c.shap_values.type)))
+        if changed.rowcount != len(stream):
+            raise RuntimeError("Prediction version mismatch")
+        db.execute(update(alert).where(alert.c.prediction_id == rows.c.target)
+                   .values(shap_values=rows.c.drivers.cast(pred.c.shap_values.type)))
+    return len(delivered)
+
+
 def finish(factory, token, results, errors):
     """Fence stale workers and atomically deliver drivers with the final state."""
     with factory.begin() as db:
         now = clock(db)
+        if results and not errors and db.get_bind().dialect.name == "postgresql":
+            return _deliver_batch(db, token, results, now)
         owned = db.scalars(select(ShapJob).where(
             ShapJob.id.in_([*results, *errors]), ShapJob.lease == token,
             ShapJob.state == "running", ShapJob.available_at > now,
@@ -101,7 +158,7 @@ def finish(factory, token, results, errors):
         return len(owned)
 
 
-def process_once(factory, service, size=16):
+def process_once(factory, service, size=64):
     token, rows = claim(factory, size)
     if not rows:
         return 0

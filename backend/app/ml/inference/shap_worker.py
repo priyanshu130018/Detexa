@@ -17,9 +17,11 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     housekeeping = heartbeat = 0
+    size = 16
     while not stop.is_set():
         try:
-            n = process_once(SessionLocal, service)
+            n = process_once(SessionLocal, service, size)
+            size = min(64, size * 2) if n == size else max(16, size // 2)
             if time.monotonic() >= housekeeping:
                 purge_expired(SessionLocal)
                 housekeeping = time.monotonic() + 60
