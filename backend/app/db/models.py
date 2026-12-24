@@ -304,7 +304,10 @@ class FraudAlert(Base):
     risk_level = Column(Enum(RiskLevel), nullable=False, index=True)
     score = Column(Float, nullable=False)
     description = Column(Text, nullable=False)
-    status = Column(Enum(AlertStatus), nullable=False, default=AlertStatus.OPEN, index=True)
+    # Migration 0001 created lower-case PostgreSQL labels. Preserve legacy SQLite names.
+    status = Column(Enum(AlertStatus).with_variant(
+        Enum(AlertStatus, values_callable=lambda cls: [item.value for item in cls]), "postgresql"
+    ), nullable=False, default=AlertStatus.OPEN, index=True)
     resolution_notes = Column(Text, nullable=True)
     shap_values = Column(JSONType(), nullable=True)
     metadata_ = Column("metadata", JSONType(), nullable=True)

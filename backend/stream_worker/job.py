@@ -119,6 +119,11 @@ class KafkaRedisStreamJob:
             logger.error(f"Kafka Sink Error for {enriched_event.transaction_ref}: {exc}")
             raise
 
+        return self.dashboard(enriched_event, fraud_score, risk_level, decision, reason_codes,
+                              shap_drivers, latency_ms)
+
+    @staticmethod
+    def dashboard(enriched_event, fraud_score, risk_level, decision, reason_codes, shap_drivers, latency_ms):
         return {
             "transaction_ref": enriched_event.transaction_ref,
             "user_id": enriched_event.user_id,

@@ -45,6 +45,7 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 4
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
@@ -137,6 +138,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile.worker
     environment:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"

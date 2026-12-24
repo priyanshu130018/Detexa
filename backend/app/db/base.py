@@ -31,8 +31,10 @@ from app.db.models import (
 )
 
 from app.db.shap import ShapJob
+from app.db.stream_delivery import StreamDelivery
 
 __all__ = [
+    "StreamDelivery",
     "ShapJob",
     "Base",
     "User",

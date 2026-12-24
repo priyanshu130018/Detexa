@@ -41,6 +41,7 @@ class KafkaSinkOperator:
         shap_drivers: Optional[List[Dict[str, Any]]],
         latency_ms: float,
         model_version: str = "2.0.0",
+        messages=None,
     ):
         partition_key = event.customer_id or event.user_id or event.transaction_ref
 
@@ -113,7 +114,10 @@ class KafkaSinkOperator:
         )
 
         try:
-            if self.producer.send_scored_event(scored_event, topic=worker_config.kafka_transactions_scored_topic) is False:
+            if messages is not None:
+                messages.append((worker_config.kafka_transactions_scored_topic, partition_key,
+                                 scored_event.model_dump(mode="json")))
+            elif self.producer.send_scored_event(scored_event, topic=worker_config.kafka_transactions_scored_topic) is False:
                 return False
 
             # 2. Emit Alert if needed
@@ -143,7 +147,10 @@ class KafkaSinkOperator:
                     reason_codes=reason_codes,
                     shap_drivers=shap_drivers,
                 )
-                if self.producer.send_alert_event(alert_event, topic=worker_config.kafka_alerts_topic) is False:
+                if messages is not None:
+                    messages.append((worker_config.kafka_alerts_topic, event.user_id or event.transaction_ref,
+                                     alert_event.model_dump(mode="json")))
+                elif self.producer.send_alert_event(alert_event, topic=worker_config.kafka_alerts_topic) is False:
                     return False
             return True
         except Exception as exc:

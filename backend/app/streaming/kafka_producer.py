@@ -111,15 +111,19 @@ class KafkaEventProducer:
         target = topic or settings.kafka_transactions_topic
         records = [(event.header.partition_key or event.payload.user_id or event.payload.transaction_ref,
                     event.model_dump()) for event in events]
+        return self.send_records([(target, key, data) for key, data in records])
+
+    def send_records(self, records):
+        """Publish a sequence across topics, waiting for every acknowledgement."""
         if not self._enabled:
-            return all(self._send(target, key, data) for key, data in records)
+            return all(self._send(target, key, data) for target, key, data in records)
         if self._producer is None:
             return False
         deadline = time.monotonic() + 10
         try:
             if hasattr(self._producer, "produce"):
                 reports = []
-                for key, data in records:
+                for target, key, data in records:
                     self._producer.produce(topic=target, key=key,
                                            value=json.dumps(data, default=str).encode("utf-8"),
                                            callback=lambda err, msg: reports.append(err))
@@ -127,7 +131,7 @@ class KafkaEventProducer:
                     self._producer.poll(.01)
                 return len(reports) == len(records) and all(e is None for e in reports)
             futures = [self._producer.send(topic=target, key=key, value=data)
-                       for key, data in records]
+                       for target, key, data in records]
             for future in futures:
                 future.get(timeout=max(0, deadline - time.monotonic()))
             return True
@@ -164,7 +168,7 @@ class KafkaEventProducer:
         """Publish poisoned message to Dead Letter Queue topic."""
         partition_key = event.header.event_id
         payload_dict = event.model_dump()
-        return self._send(topic, partition_key, payload_dict)
+        return self.send_records([(topic, partition_key, payload_dict)])
 
     def _send(self, topic: str, key: Optional[str], value: Dict[str, Any]) -> bool:
         if not self._enabled:

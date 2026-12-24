@@ -32,6 +32,8 @@ if backend_root not in sys.path:
 from stream_worker.config import worker_config
 from stream_worker.job import KafkaRedisStreamJob
 from app.streaming.kafka_consumer import KafkaEventConsumer
+from app.core.config import settings
+from stream_worker.batch import process_batch
 
 logger = logging.getLogger("detexa.stream_worker.runner")
 logging.basicConfig(
@@ -52,6 +54,8 @@ class StreamWorkerRunner:
             topic=worker_config.kafka_transactions_topic,
             group_id=worker_config.kafka_consumer_group,
             on_event_callback=self._handle_event,
+            batch_callback=(self._handle_batch if worker_config.async_shap and settings.redis_enabled
+                            and self.job.postgres_sink.engine.dialect.name == "postgresql" else None),
         )
         self.is_running = False
         self.total_processed = 0
@@ -73,6 +77,11 @@ class StreamWorkerRunner:
             f"Kafka + Redis stream worker stopped. Summary: {self.total_processed} processed, "
             f"{self.total_frauds_detected} high-risk flags."
         )
+
+    def _handle_batch(self, events):
+        processed, flagged = process_batch(self.job, events, with_counts=True)
+        self.total_processed += processed
+        self.total_frauds_detected += flagged
 
     def _handle_event(self, event_data: Any):
         try:

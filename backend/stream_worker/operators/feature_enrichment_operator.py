@@ -146,15 +146,8 @@ class FeatureEnrichmentOperator:
         self._state_store[user_key] = state
         return state
 
-    def process_event(self, raw_event_dict: Dict[str, Any]) -> StreamEnrichedEvent:
-        """
-        Process incoming raw transaction event:
-        1. Extract user key (supporting customer_id, user_id, or partition_key).
-        2. Retrieve and update keyed state.
-        3. Compute multi-window velocity, monetary, and behavioral features.
-        4. Preserve all Indian banking transaction attributes.
-        5. Emit StreamEnrichedEvent.
-        """
+    @staticmethod
+    def _context(raw_event_dict):
         if not isinstance(raw_event_dict, dict):
             raw_event_dict = {}
 
@@ -192,6 +185,48 @@ class FeatureEnrichmentOperator:
         transaction_ref = str(
             payload.get("transaction_ref") or payload.get("TransactionID") or f"TXN-{int(now_ts * 1000)}"
         )
+
+        return header, payload, user_key, now_ts, explicit_ts, idempotency_key, transaction_ref
+
+    def process_batch(self, events):
+        """One read/write pair per wave. Never read two events for a key before its first write."""
+        if not events:
+            return []
+        client = self._get_redis()
+        if client is None:
+            raise RuntimeError("Redis required for durable stream processing")
+        waves, depth = [], {}
+        output = [None] * len(events)
+        for i, event in enumerate(events):
+            context = self._context(event)
+            key, ts, ref = context[2], context[3], context[6]
+            level = depth.get(key, 0)
+            depth[key] = level + 1
+            if level == len(waves):
+                waves.append([])
+            waves[level].append((i, key, ts, ref, context))
+        for wave in waves:
+            reads = client.pipeline(transaction=False)
+            for _, key, ts, ref, _ in wave:
+                reads.get(FeatureKeyBuilder.idempotency_key("stream:" + ref))
+                reads.zrangebyscore(FeatureKeyBuilder.transactions_zset_key(key), ts - 86400,
+                                    float("inf"), withscores=True)
+                reads.zrangebyscore(FeatureKeyBuilder.failed_auth_zset_key(key), ts - 3600,
+                                    float("inf"), withscores=True)
+                reads.hgetall(FeatureKeyBuilder.counters_hash_key(key))
+            values = reads.execute()
+            writes = client.pipeline(transaction=True)
+            for j, (i, _, _, _, context) in enumerate(wave):
+                output[i] = self.process_event(events[i], _batch=(context, values[j*4:j*4+4], writes))
+            writes.execute()
+        return output
+
+    def process_event(self, raw_event_dict: Dict[str, Any], *, _batch=None) -> StreamEnrichedEvent:
+        context = self._context(raw_event_dict) if _batch is None else _batch[0]
+        header, payload, user_key, now_ts, explicit_ts, idempotency_key, transaction_ref = context
+        if _batch is not None:
+            # The database also deduplicates by reference, even when a retry has a new header.
+            idempotency_key = "stream:" + transaction_ref
 
         # Synthetic Indian Display & USD->INR Ingest Enrichment Layer
         # Model/window feature extraction keeps incoming payload scale untouched so sliding windows
@@ -239,7 +274,7 @@ class FeatureEnrichmentOperator:
         # ── Step A: Idempotency Check (Prevent duplicate event double-counting) ──
         if client is not None:
             try:
-                cached_data = client.get(idemp_redis_key)
+                cached_data = client.get(idemp_redis_key) if _batch is None else _batch[1][0]
                 if cached_data is not None:
                     if isinstance(cached_data, bytes):
                         cached_data = cached_data.decode("utf-8")
@@ -247,9 +282,11 @@ class FeatureEnrichmentOperator:
                     cached_wm = WindowMetrics.from_dict(wm_dict)
                     logger.info(f"Duplicate event detected for idempotency_key {idempotency_key}; returning cached WindowMetrics.")
             except Exception as exc:
+                if _batch is not None:
+                    raise
                 logger.debug(f"Redis idempotency lookup error: {exc}")
 
-        if cached_wm is None and idempotency_key in self._processed_idempotency_cache:
+        if _batch is None and cached_wm is None and idempotency_key in self._processed_idempotency_cache:
             cached_wm = self._processed_idempotency_cache[idempotency_key]
             logger.info(f"Duplicate event detected in local cache for {idempotency_key}; returning cached WindowMetrics.")
 
@@ -264,12 +301,15 @@ class FeatureEnrichmentOperator:
                     fails_key = FeatureKeyBuilder.failed_auth_zset_key(user_key)
                     counters_key = FeatureKeyBuilder.counters_hash_key(user_key)
 
-                    # 1. Read Pipeline
-                    pipe = client.pipeline(transaction=False)
-                    pipe.zrangebyscore(txns_key, min=now_ts - 86400, max=float("inf"), withscores=True)
-                    pipe.zrangebyscore(fails_key, min=now_ts - 3600, max=float("inf"), withscores=True)
-                    pipe.hgetall(counters_key)
-                    results = pipe.execute()
+                    if _batch is not None:
+                        results = _batch[1][1:]
+                    else:
+                        # 1. Read Pipeline
+                        pipe = client.pipeline(transaction=False)
+                        pipe.zrangebyscore(txns_key, min=now_ts - 86400, max=float("inf"), withscores=True)
+                        pipe.zrangebyscore(fails_key, min=now_ts - 3600, max=float("inf"), withscores=True)
+                        pipe.hgetall(counters_key)
+                        results = pipe.execute()
 
                     raw_txns = results[0] or []
                     raw_fails = results[1] or []
@@ -430,7 +470,7 @@ class FeatureEnrichmentOperator:
                         "cid": payload.get("customer_id"),
                     })
 
-                    write_pipe = client.pipeline(transaction=True)
+                    write_pipe = client.pipeline(transaction=True) if _batch is None else _batch[2]
                     write_pipe.zadd(txns_key, {member_payload: now_ts})
                     write_pipe.zremrangebyscore(txns_key, "-inf", f"({now_ts - 86400}")
                     write_pipe.expire(txns_key, 86401)
@@ -447,10 +487,13 @@ class FeatureEnrichmentOperator:
                         write_pipe.hset(counters_key, "last_seen_ts", str(now_ts))
                     write_pipe.expire(counters_key, 604800)
 
-                    write_pipe.execute()
+                    if _batch is None:
+                        write_pipe.execute()
                     redis_success = True
 
                 except Exception as exc:
+                    if _batch is not None:
+                        raise
                     logger.warning(f"Redis FeatureEnrichment error for {user_key}: {exc}. Fallback active.")
                     redis_success = False
 
@@ -574,10 +617,11 @@ class FeatureEnrichmentOperator:
                 )
 
             # Record in local idempotency cache
-            self._processed_idempotency_cache[idempotency_key] = window_metrics
+            if _batch is None:
+                self._processed_idempotency_cache[idempotency_key] = window_metrics
 
             # Synchronize in-memory mirror if Redis was used
-            if redis_success:
+            if redis_success and _batch is None:
                 state = self.get_or_create_state(user_key)
                 try:
                     counters_raw = client.hgetall(counters_key)

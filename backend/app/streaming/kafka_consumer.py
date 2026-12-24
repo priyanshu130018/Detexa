@@ -41,10 +41,12 @@ class KafkaEventConsumer:
         publish_output_to_redis: bool = True,
         redis_client: Optional[Any] = None,
         redis_channel: str = REDIS_REALTIME_CHANNEL,
+        batch_callback=None,
     ):
         self.topic = topic or settings.kafka_transactions_topic
         self.group_id = group_id or settings.kafka_consumer_group
         self.callback = on_event_callback
+        self.batch_callback = batch_callback
         self.publish_output_to_redis = publish_output_to_redis
         self._redis_client = redis_client
         self._redis_channel = redis_channel
@@ -150,6 +152,48 @@ class KafkaEventConsumer:
                 raise RuntimeError("DLQ unavailable; leave the offset uncommitted") from exc
             return None
 
+    @staticmethod
+    def _validate_storage(event):
+        # Reject malformed rows before changing Redis. One oversized field must
+        # not permanently block every valid payment in the partition.
+        from app.db.models import Transaction
+        if not event.payload.transaction_ref.strip() or len(event.header.idempotency_key) > 64:
+            raise ValueError("Invalid transaction reference or idempotency key")
+        for column in Transaction.__table__.columns:
+            limit = getattr(column.type, "length", None)
+            value = getattr(event.payload, column.name, None)
+            if limit and isinstance(value, str) and len(value) > limit:
+                raise ValueError(f"Value exceeds storage width for {column.name}")
+        if len(event.payload.ip_address or "") > 45 or len(event.payload.device_fingerprint or "") > 255:
+            raise ValueError("Invalid IP or device length")
+
+    def _process_batch(self, messages):
+        events = []
+        for raw in messages:
+            try:
+                event = self._decode_event(raw)
+                self._validate_storage(event)
+                events.append(event)
+            except (ValueError, TypeError) as exc:
+                dead = DeadLetterEvent(header=EventHeader(event_type=EventType.DEAD_LETTER),
+                                       failed_topic=self.topic, raw_payload=str(raw), error_message=str(exc))
+                if not self._producer.send_dlq_event(dead):
+                    raise RuntimeError("Unconfirmed dead letter") from exc
+        if events:
+            self.batch_callback(events)
+
+    def _poll_batch(self):
+        from kafka.structs import OffsetAndMetadata
+        records = self._consumer.poll(timeout_ms=200, max_records=128)
+        self._record_poll()
+        for partition, messages in records.items():
+            if not self._running or self._stop_event.is_set():
+                return
+            if messages:
+                self._process_batch([m.value for m in messages])
+                self._consumer.commit({partition: OffsetAndMetadata(messages[-1].offset + 1, "")})
+                self._record_poll()
+
     def _consume_loop(self):
         while self._running and not self._stop_event.is_set():
             self._consume_session()
@@ -201,7 +245,10 @@ class KafkaEventConsumer:
                             break
 
                     raw_val = msg.value()
-                    self.process_raw_message(raw_val, offset_label=msg.offset())
+                    if self.batch_callback:
+                        self._process_batch([raw_val])
+                    else:
+                        self.process_raw_message(raw_val, offset_label=msg.offset())
                     self._consumer.commit(msg, asynchronous=False)
             except ImportError:
                 from kafka import KafkaConsumer as StandardKafkaConsumer
@@ -217,6 +264,9 @@ class KafkaEventConsumer:
                 logger.info(f"Standard Kafka-Python consumer connected to topic '{self.topic}' targeting {settings.kafka_bootstrap_servers}")
 
                 while self._running and not self._stop_event.is_set():
+                    if self.batch_callback:
+                        self._poll_batch()
+                        continue
                     for msg in self._consumer:
                         self._record_poll()
                         if not self._running or self._stop_event.is_set():
@@ -233,7 +283,7 @@ class KafkaEventConsumer:
                     self._record_poll()
         except Exception as exc:
             self._last_poll = 0.0
-            logger.warning(f"Kafka consumer connection error: {exc}. Retrying in 10s...")
+            logger.warning(f"Kafka consumer error: {type(exc).__name__}. Retrying in 10s...")
             self._stop_event.wait(10.0)
         finally:
             if self._consumer:

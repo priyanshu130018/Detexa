@@ -135,6 +135,8 @@ jobs:
           PY
       - name: Send three payments through Nginx, Kafka and Redis and verify stored predictions
         run: docker compose exec -T backend python - < scripts/docker_smoke.py
+      - name: Verify replay after Redis and PostgreSQL crash points
+        run: docker compose exec -T backend python - < scripts/check_stream_recovery.py
       - name: Diagnose startup or integration failures
         if: failure()
         run: |
