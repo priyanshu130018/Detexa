@@ -280,7 +280,7 @@ export const InvestigationPage: React.FC = () => {
           <form onSubmit={handleSimulate} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-black dark:text-white uppercase mb-1">
-                Transaction Amount ($)
+                Transaction Amount (₹ INR)
               </label>
               <input
                 type="number"

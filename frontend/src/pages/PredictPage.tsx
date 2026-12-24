@@ -8,20 +8,29 @@ import { SHAPChart } from '../components/common/SHAPChart';
 export const PredictPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'credit' | 'batch' | 'behavior'>('credit');
 
-  // Single Credit Form State
-  const [amount, setAmount] = useState<number>(4500.0);
+  // Single Transaction Form State (IEEE-CIS Schema + Synthetic Indian Enrichment)
+  const [amountInr, setAmountInr] = useState<number>(4500.0);
+  const [productCd, setProductCd] = useState<string>('W');
+  const [paymentMode, setPaymentMode] = useState<string>('UPI');
+  const [card4, setCard4] = useState<string>('visa');
+  const [card6, setCard6] = useState<string>('debit');
+  const [card1, setCard1] = useState<number>(9500);
+  const [pEmailDomain, setPEmailDomain] = useState<string>('gmail.com');
+  const [rEmailDomain, setREmailDomain] = useState<string>('gmail.com');
+  const [deviceType, setDeviceType] = useState<string>('mobile');
+  const [deviceInfo, setDeviceInfo] = useState<string>('Android 14 / SM-S918B');
+  const [velocity1h, setVelocity1h] = useState<number>(0);
+  const [velocity24h, setVelocity24h] = useState<number>(1);
+  const [transactionHour, setTransactionHour] = useState<number>(14);
   const [merchant, setMerchant] = useState<string>('Reliance Digital');
   const [category, setCategory] = useState<string>('electronics');
-  const [country, setCountry] = useState<string>('IN');
-  const [vFeatures, setVFeatures] = useState<Record<string, number>>(() => {
-    const init: Record<string, number> = {};
-    for (let i = 1; i <= 28; i++) init[`v${i}`] = 0.0;
-    return init;
-  });
+  const [city, setCity] = useState<string>('Mumbai');
+  const [vpa, setVpa] = useState<string>('cust9500@okicici');
+
   const [creditResult, setCreditResult] = useState<FraudPredictionResult | null>(null);
   const [creditLoading, setCreditLoading] = useState(false);
 
-  // Batch Credit Form State
+  // Batch CSV Form State
   const [batchFile, setBatchFile] = useState<File | null>(null);
   const [batchResult, setBatchResult] = useState<BatchCreditFraudResult | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
@@ -39,26 +48,58 @@ export const PredictPage: React.FC = () => {
   const [behaviorResult, setBehaviorResult] = useState<BehaviorPredictionResult | null>(null);
   const [behaviorLoading, setBehaviorLoading] = useState(false);
 
-  const handleSimulateFraudPattern = () => {
-    const fraudV: Record<string, number> = {};
-    for (let i = 1; i <= 28; i++) {
-      // Skew typical fraud-sensitive PCA columns (V14, V4, V12, V10)
-      if (i === 14) fraudV[`v${i}`] = -4.5;
-      else if (i === 4) fraudV[`v${i}`] = 3.8;
-      else if (i === 12) fraudV[`v${i}`] = -3.2;
-      else if (i === 10) fraudV[`v${i}`] = -2.9;
-      else fraudV[`v${i}`] = Number(((Math.random() - 0.5) * 4).toFixed(3));
+  const handleProductCdChange = (code: string) => {
+    setProductCd(code);
+    const modeMap: Record<string, string> = {
+      W: 'UPI',
+      S: 'UPI',
+      H: 'IMPS',
+      R: 'Net_Banking',
+      C: 'Credit_Card',
+    };
+    if (modeMap[code]) {
+      setPaymentMode(modeMap[code]);
     }
-    setVFeatures(fraudV);
-    setAmount(85000.0);
-    setMerchant('Reliance Digital Mumbai');
   };
 
-  const handleResetVFeatures = () => {
-    const zeroV: Record<string, number> = {};
-    for (let i = 1; i <= 28; i++) zeroV[`v${i}`] = 0.0;
-    setVFeatures(zeroV);
-    setAmount(4500.0);
+  const handleSimulateFraudPattern = () => {
+    setAmountInr(185000.0);
+    setProductCd('C');
+    setPaymentMode('Credit_Card');
+    setCard4('mastercard');
+    setCard6('credit');
+    setCard1(4421);
+    setPEmailDomain('protonmail.com');
+    setREmailDomain('anonymous.com');
+    setDeviceType('desktop');
+    setDeviceInfo('Windows / Chrome Unrecognized');
+    setVelocity1h(8);
+    setVelocity24h(22);
+    setTransactionHour(3);
+    setMerchant('Luxury Electronics Outlet');
+    setCategory('electronics');
+    setCity('New Delhi');
+    setVpa('cust4421@ybl');
+  };
+
+  const handleResetDefaults = () => {
+    setAmountInr(4500.0);
+    setProductCd('W');
+    setPaymentMode('UPI');
+    setCard4('visa');
+    setCard6('debit');
+    setCard1(9500);
+    setPEmailDomain('gmail.com');
+    setREmailDomain('gmail.com');
+    setDeviceType('mobile');
+    setDeviceInfo('Android 14 / SM-S918B');
+    setVelocity1h(0);
+    setVelocity24h(1);
+    setTransactionHour(14);
+    setMerchant('Reliance Digital');
+    setCategory('electronics');
+    setCity('Mumbai');
+    setVpa('cust9500@okicici');
   };
 
   const handleCreditSubmit = async (e: React.FormEvent) => {
@@ -66,16 +107,34 @@ export const PredictPage: React.FC = () => {
     try {
       setCreditLoading(true);
       const payload = {
-        amount,
+        amount: amountInr,
+        transaction_amount: amountInr,
+        currency: 'INR',
+        ProductCD: productCd,
+        payment_mode: paymentMode,
+        transaction_type: paymentMode,
+        card1,
+        card4,
+        card6,
+        P_emaildomain: pEmailDomain,
+        R_emaildomain: rEmailDomain,
+        DeviceType: deviceType,
+        DeviceInfo: deviceInfo,
+        channel: deviceType === 'mobile' ? 'Mobile_App' : 'Web',
+        velocity_1h: velocity1h,
+        velocity_24h: velocity24h,
+        transaction_hour: transactionHour,
         merchant,
         category,
-        country,
-        ...vFeatures,
+        merchant_category: category,
+        country: 'IN',
+        city,
+        vpa,
       };
       const res = await predictService.predictCredit(payload);
       setCreditResult(res);
     } catch (err) {
-      console.error('Credit prediction error:', err);
+      console.error('Transaction prediction error:', err);
     } finally {
       setCreditLoading(false);
     }
@@ -113,17 +172,25 @@ export const PredictPage: React.FC = () => {
       setBatchLoading(true);
       const text = await batchFile.text();
       const lines = text.split('\n').filter((l) => l.trim().length > 0);
-      const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+      const headers = lines[0].split(',').map((h) => h.trim());
 
       const txns: Record<string, any>[] = [];
       for (let i = 1; i < lines.length && i <= 100; i++) {
         const values = lines[i].split(',').map((v) => v.trim());
         const row: Record<string, any> = {};
         headers.forEach((h, idx) => {
-          row[h] = isNaN(Number(values[idx])) ? values[idx] : Number(values[idx]);
+          const rawVal = values[idx];
+          if (rawVal === undefined || rawVal === '') return;
+          row[h] = isNaN(Number(rawVal)) ? rawVal : Number(rawVal);
         });
         if (row.amount === undefined && row.Amount !== undefined) row.amount = row.Amount;
-        if (!row.amount) row.amount = 100.0;
+        if (row.transaction_amount === undefined && row.amount !== undefined) {
+          row.transaction_amount = row.amount;
+        }
+        if (row.amount === undefined && row.TransactionAmt === undefined) {
+          row.amount = 1000.0;
+          row.transaction_amount = 1000.0;
+        }
         txns.push(row);
       }
 
@@ -145,7 +212,7 @@ export const PredictPage: React.FC = () => {
           Live Prediction & Inference Console
         </h1>
         <p className="text-sm text-black/60 dark:text-white/60 mt-1">
-          Perform live model inference with SHAP explanations or batch process transaction streams
+          Score IEEE-CIS transaction payloads with INR localization, causal velocity inputs, and TreeSHAP explainability
         </p>
       </div>
 
@@ -188,12 +255,17 @@ export const PredictPage: React.FC = () => {
         </button>
       </div>
 
-      {/* ── TAB 1: Single Credit Transaction Scoring ── */}
+      {/* ── TAB 1: Single IEEE-CIS Transaction Scoring ── */}
       {activeTab === 'credit' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white dark:bg-black border border-black/10 dark:border-white/10 rounded-2xl p-6 shadow-sm space-y-6">
             <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-4">
-              <h2 className="text-base font-bold text-black dark:text-white">Transaction Parameters</h2>
+              <div>
+                <h2 className="text-base font-bold text-black dark:text-white">IEEE-CIS &amp; Indian Banking Parameters</h2>
+                <p className="text-[11px] text-black/50 dark:text-white/50">
+                  Amount in ₹ is converted to IEEE-CIS USD scale at ingest; UPI/IMPS mode, city, and VPA are synthetic display fields.
+                </p>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -205,10 +277,10 @@ export const PredictPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={handleResetVFeatures}
+                  onClick={handleResetDefaults}
                   className="px-3 py-1 text-xs font-semibold text-black/60 dark:text-white/60 hover:text-black dark:hover:text-white bg-black/5 dark:bg-white/10 rounded-lg transition cursor-pointer"
                 >
-                  Reset V's
+                  Reset Defaults
                 </button>
               </div>
             </div>
@@ -217,16 +289,184 @@ export const PredictPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
-                    Amount (₹)
+                    Amount (₹ INR)
                   </label>
                   <input
                     type="number"
                     step="0.01"
-                    min="0.01"
-                    value={amount}
-                    onChange={(e) => setAmount(Number(e.target.value))}
+                    min="1"
+                    value={amountInr}
+                    onChange={(e) => setAmountInr(Number(e.target.value))}
                     className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
                     required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    ProductCD (IEEE-CIS)
+                  </label>
+                  <select
+                    value={productCd}
+                    onChange={(e) => handleProductCdChange(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="W">W (Web / Wallet / UPI)</option>
+                    <option value="H">H (Home / IMPS Transfer)</option>
+                    <option value="C">C (Card / E-Commerce)</option>
+                    <option value="S">S (Service / Recurring)</option>
+                    <option value="R">R (Retail / Net Banking)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Payment Mode (Synthetic)
+                  </label>
+                  <select
+                    value={paymentMode}
+                    onChange={(e) => setPaymentMode(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="IMPS">IMPS</option>
+                    <option value="NEFT">NEFT</option>
+                    <option value="Credit_Card">Credit Card</option>
+                    <option value="Net_Banking">Net Banking</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Card Network (card4)
+                  </label>
+                  <select
+                    value={card4}
+                    onChange={(e) => setCard4(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="visa">Visa</option>
+                    <option value="mastercard">Mastercard</option>
+                    <option value="discover">Discover</option>
+                    <option value="american express">American Express</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Card Type (card6)
+                  </label>
+                  <select
+                    value={card6}
+                    onChange={(e) => setCard6(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="debit">Debit</option>
+                    <option value="credit">Credit</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Card Issuer Key (card1)
+                  </label>
+                  <input
+                    type="number"
+                    value={card1}
+                    onChange={(e) => setCard1(Number(e.target.value))}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Purchaser Email Domain (P_emaildomain)
+                  </label>
+                  <input
+                    type="text"
+                    value={pEmailDomain}
+                    onChange={(e) => setPEmailDomain(e.target.value)}
+                    placeholder="gmail.com"
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Recipient Email Domain (R_emaildomain)
+                  </label>
+                  <input
+                    type="text"
+                    value={rEmailDomain}
+                    onChange={(e) => setREmailDomain(e.target.value)}
+                    placeholder="gmail.com"
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Device Type (DeviceType)
+                  </label>
+                  <select
+                    value={deviceType}
+                    onChange={(e) => setDeviceType(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  >
+                    <option value="mobile">Mobile</option>
+                    <option value="desktop">Desktop</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Device Info (DeviceInfo)
+                  </label>
+                  <input
+                    type="text"
+                    value={deviceInfo}
+                    onChange={(e) => setDeviceInfo(e.target.value)}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Prior Velocity (1h txns)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={velocity1h}
+                    onChange={(e) => setVelocity1h(Number(e.target.value))}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Prior Velocity (24h txns)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={velocity24h}
+                    onChange={(e) => setVelocity24h(Number(e.target.value))}
+                    className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
+                    Hour of Day ({transactionHour}:00)
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="23"
+                    value={transactionHour}
+                    onChange={(e) => setTransactionHour(Number(e.target.value))}
+                    className="w-full h-2 bg-black/10 dark:bg-white/10 rounded-lg appearance-none cursor-pointer accent-blue-600 mt-3"
                   />
                 </div>
 
@@ -245,64 +485,26 @@ export const PredictPage: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
-                    Category
+                    City (Synthetic Display)
                   </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
                     className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
-                  >
-                    <option value="electronics">Electronics</option>
-                    <option value="food">Food & Dining</option>
-                    <option value="grocery">Groceries</option>
-                    <option value="travel">Travel & Transport</option>
-                    <option value="entertainment">Entertainment</option>
-                    <option value="clothing">Clothing & Apparel</option>
-                    <option value="services">Utilities & Services</option>
-                  </select>
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-black/60 dark:text-white/60 uppercase tracking-wider mb-1.5">
-                    Country
+                    UPI VPA (Synthetic Display)
                   </label>
-                  <select
-                    value={country}
-                    onChange={(e) => setCountry(e.target.value)}
+                  <input
+                    type="text"
+                    value={vpa}
+                    onChange={(e) => setVpa(e.target.value)}
                     className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl px-3 py-2 text-sm text-black dark:text-white focus:outline-none focus:border-blue-600"
-                  >
-                    <option value="IN">India (IN)</option>
-                    <option value="US">United States (US)</option>
-                    <option value="GB">United Kingdom (GB)</option>
-                    <option value="SG">Singapore (SG)</option>
-                    <option value="AE">United Arab Emirates (AE)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Collapsible PCA V-features grid */}
-              <div className="pt-2">
-                <label className="block text-xs font-bold text-black/60 dark:text-white/60 uppercase tracking-wider mb-2">
-                  PCA Feature Components (V1 – V28)
-                </label>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 max-h-48 overflow-y-auto p-2 bg-black/5 dark:bg-white/5 rounded-xl border border-black/10 dark:border-white/10">
-                  {Array.from({ length: 28 }, (_, i) => i + 1).map((idx) => (
-                    <div key={`v${idx}`} className="text-center">
-                      <span className="text-[10px] text-black/40 dark:text-white/40 font-mono">V{idx}</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={vFeatures[`v${idx}`] || 0}
-                        onChange={(e) =>
-                          setVFeatures((prev) => ({
-                            ...prev,
-                            [`v${idx}`]: Number(e.target.value),
-                          }))
-                        }
-                        className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded px-1.5 py-0.5 text-xs text-center text-black dark:text-white focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                  ))}
+                  />
                 </div>
               </div>
 
@@ -336,14 +538,30 @@ export const PredictPage: React.FC = () => {
                 <div className="bg-black/5 dark:bg-white/5 rounded-xl p-4 border border-black/10 dark:border-white/10 space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span className="text-black/60 dark:text-white/60">Transaction Ref:</span>
-                    <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">{creditResult.transaction_ref || creditResult.transaction_id.slice(0, 10)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-black/60 dark:text-white/60">Fraud Flag:</span>
-                    <span className={`font-bold ${creditResult.is_fraud ? 'text-red-600 dark:text-red-400' : 'text-blue-600 dark:text-blue-400'}`}>
-                      {creditResult.is_fraud ? '🔴 POSITIVE (FRAUD)' : '🔵 NEGATIVE (LEGITIMATE)'}
+                    <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">
+                      {creditResult.transaction_ref || creditResult.transaction_id.slice(0, 10)}
                     </span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="text-black/60 dark:text-white/60">Decision:</span>
+                    <span className={`font-bold ${creditResult.is_fraud ? 'text-red-600 dark:text-red-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                      {creditResult.decision} ({creditResult.risk_level})
+                    </span>
+                  </div>
+                  {creditResult.payment_mode && (
+                    <div className="flex justify-between">
+                      <span className="text-black/60 dark:text-white/60">Mode / City (Synthetic):</span>
+                      <span className="text-black dark:text-white font-mono">
+                        {creditResult.payment_mode} • {creditResult.city || city}
+                      </span>
+                    </div>
+                  )}
+                  {creditResult.vpa && (
+                    <div className="flex justify-between">
+                      <span className="text-black/60 dark:text-white/60">VPA (Synthetic):</span>
+                      <span className="text-black dark:text-white font-mono">{creditResult.vpa}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-black/60 dark:text-white/60">Model Version:</span>
                     <span className="text-black dark:text-white">{creditResult.model_version}</span>
@@ -364,7 +582,7 @@ export const PredictPage: React.FC = () => {
               </div>
             ) : (
               <div className="bg-white dark:bg-black border border-black/10 dark:border-white/10 rounded-2xl p-12 text-center text-black/40 dark:text-white/40 shadow-sm">
-                Configure transaction parameters and click <strong>Run Fraud Classification</strong> to see real-time probability and SHAP explainability.
+                Configure IEEE-CIS &amp; Indian transaction parameters and click <strong>Run Fraud Classification</strong> to see real-time probability and SHAP explainability.
               </div>
             )}
           </div>
@@ -375,9 +593,9 @@ export const PredictPage: React.FC = () => {
       {activeTab === 'batch' && (
         <div className="space-y-6">
           <div className="bg-white dark:bg-black border border-black/10 dark:border-white/10 rounded-2xl p-6 shadow-sm max-w-2xl mx-auto space-y-4">
-            <h2 className="text-base font-bold text-black dark:text-white">Upload Transaction Batch CSV</h2>
+            <h2 className="text-base font-bold text-black dark:text-white">Upload IEEE-CIS Transaction Batch CSV</h2>
             <p className="text-xs text-black/60 dark:text-white/60">
-              Upload a CSV file containing transactions (columns: Amount/amount, V1..V28). The ML engine will score all records in parallel.
+              Upload a CSV file containing transactions (columns: TransactionAmt/amount, ProductCD, card1, card4, card6, P_emaildomain, DeviceType, velocity_1h). The ML engine will score all records sequentially with SHAP attribution.
             </p>
 
             <form onSubmit={handleBatchUpload} className="space-y-4">

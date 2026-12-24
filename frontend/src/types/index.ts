@@ -62,6 +62,10 @@ export interface FraudPredictionResult {
   model_version: string;
   latency_ms: number;
   inference_engine?: string;
+  amount_inr?: number;
+  payment_mode?: string;
+  city?: string;
+  vpa?: string;
 }
 
 export interface BatchCreditFraudResult {
@@ -157,6 +161,9 @@ export interface Transaction {
   currency?: string;
   account_type?: string;
   transaction_type?: string;
+  payment_mode?: string;
+  city?: string;
+  vpa?: string;
   transaction_direction?: string;
   account_balance?: number;
   credit_score?: number;
@@ -192,9 +199,6 @@ export interface Transaction {
 }
 
 export interface Alert {
-  feedback_label?: AlertFeedbackLabel;
-  feedback_analyst_id?: string;
-  feedback_at?: string;
   id: string;
   user_id?: string;
   transaction_id?: string;
@@ -207,6 +211,9 @@ export interface Alert {
   metadata?: Record<string, any>;
   created_at: string;
   resolved_at?: string;
+  feedback_label?: AlertFeedbackLabel;
+  feedback_analyst_id?: string;
+  feedback_at?: string;
 }
 
 export interface DashboardStats {

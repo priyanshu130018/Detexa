@@ -1,16 +1,19 @@
 import { api } from './api';
 
+export interface FeatureDefinitionItem {
+  name: string;
+  group: string;
+  dtype: string;
+  default_value: number;
+  description: string;
+}
+
 export interface FeatureSchemaMetadata {
   schema_version: string;
   total_features: number;
-  feature_names: string[];
-  groups: {
-    transaction: { count: number; features: string[] };
-    temporal_cyclical: { count: number; features: string[] };
-    behavioral_client: { count: number; features: string[] };
-    redis_realtime_hot: { count: number; features: string[] };
-    neo4j_graph_risk: { count: number; features: string[] };
-  };
+  group_counts?: Record<string, number>;
+  feature_names?: string[];
+  groups: Record<string, FeatureDefinitionItem[] | { count: number; features: string[] }>;
 }
 
 export interface HotFeaturesResponse {

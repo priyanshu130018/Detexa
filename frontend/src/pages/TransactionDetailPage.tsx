@@ -306,13 +306,13 @@ export const TransactionDetailPage: React.FC = () => {
 
         {/* Right Column: Entity Graph Signals & Details */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Neo4j Graph Intelligence */}
+          {/* Entity Link Graph Intelligence */}
           <div className="bg-white dark:bg-black border border-black/10 dark:border-white/10 rounded-2xl p-6 shadow-sm space-y-4 transition-colors">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-black dark:text-white flex items-center gap-2">
                   <Network className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  Neo4j Graph Relationship Risk
+                  Entity Link Graph Risk (Redis + PostgreSQL)
                 </h3>
                 <p className="text-xs text-black/60 dark:text-white/60 mt-0.5">
                   Multi-hop entity resolution and fraud ring detection

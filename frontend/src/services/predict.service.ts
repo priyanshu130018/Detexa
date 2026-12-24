@@ -3,12 +3,12 @@ import { BatchCreditFraudResult, BehaviorPredictionResult, FraudPredictionResult
 
 export const predictService = {
   async predictCredit(payload: Record<string, any>): Promise<FraudPredictionResult> {
-    const { data } = await api.post<FraudPredictionResult>('/predict/credit', payload);
+    const { data } = await api.post<FraudPredictionResult>('/predict/transaction', payload);
     return data;
   },
 
   async predictCreditBatch(transactions: Record<string, any>[]): Promise<BatchCreditFraudResult> {
-    const { data } = await api.post<BatchCreditFraudResult>('/predict/credit/batch', { transactions });
+    const { data } = await api.post<BatchCreditFraudResult>('/predict/transaction/batch', { transactions });
     return data;
   },
 
