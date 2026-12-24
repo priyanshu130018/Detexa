@@ -1,0 +1,306 @@
+{
+  "winner": "E_XGB",
+  "ranking": [
+    "E_XGB",
+    "E_LGBM",
+    "E_Cat",
+    "E_LR",
+    "G_XGB",
+    "G_Cat",
+    "C_Cat",
+    "G_LGBM",
+    "D_XGB",
+    "C_XGB",
+    "G_LR",
+    "D_Cat",
+    "F_XGB",
+    "C_LGBM",
+    "C_LR",
+    "D_LR",
+    "D_LGBM",
+    "F_LGBM",
+    "F_LR",
+    "F_Cat",
+    "B_Cat",
+    "B_LGBM",
+    "B_XGB",
+    "A_LGBM",
+    "A_XGB",
+    "B_LR",
+    "A_Cat",
+    "A_LR"
+  ],
+  "policies": {
+    "A_LR": [
+      0.9696612182791523,
+      -0.16629455092353956,
+      0.013218563074585835
+    ],
+    "A_XGB": [
+      0.9707085655875693,
+      -0.166497949761344,
+      0.019279375748552763
+    ],
+    "A_LGBM": [
+      0.9698416281432836,
+      -0.16625835267399616,
+      0.018997019813873122
+    ],
+    "A_Cat": [
+      0.9706234505541448,
+      -0.16648416993463258,
+      0.020269362484145573
+    ],
+    "B_LR": [
+      0.9676931322140608,
+      -0.15778483777616567,
+      0.04206915505164989
+    ],
+    "B_XGB": [
+      1.070220382029255,
+      0.36565132687812624,
+      0.06275556410755903
+    ],
+    "B_LGBM": [
+      0.9702167579652065,
+      -0.15120106939652858,
+      0.055653401425143
+    ],
+    "B_Cat": [
+      1.0862414808768233,
+      0.45413387863735066,
+      0.06359904107171321
+    ],
+    "C_LR": [
+      0.9635252384831833,
+      -0.15151868808318147,
+      0.05244352450125116
+    ],
+    "C_XGB": [
+      0.9719389339384411,
+      -0.15260113830065059,
+      0.06374761553410883
+    ],
+    "C_LGBM": [
+      0.9691183060181265,
+      -0.1512202788623507,
+      0.07155591151802775
+    ],
+    "C_Cat": [
+      1.032172676930586,
+      0.19364412392237015,
+      0.07266632856621251
+    ],
+    "D_LR": [
+      0.9676283070310215,
+      -0.1517445281147824,
+      0.05180295032550244
+    ],
+    "D_XGB": [
+      1.0409671578814699,
+      0.21281792504953045,
+      0.07537151367880648
+    ],
+    "D_LGBM": [
+      0.9683537597878034,
+      -0.15181949564454011,
+      0.07192323844531927
+    ],
+    "D_Cat": [
+      1.0457314213514213,
+      0.25596943020360446,
+      0.07590417767555858
+    ],
+    "E_LR": [
+      0.9663247482034204,
+      -0.14581874206143927,
+      0.06079323866766774
+    ],
+    "E_XGB": [
+      1.0863522388566422,
+      0.4445082186588464,
+      0.0893849065092123
+    ],
+    "E_LGBM": [
+      1.0438744307889836,
+      0.23910394430079598,
+      0.09279162169953847
+    ],
+    "E_Cat": [
+      1.0667645149254457,
+      0.360533817714589,
+      0.0901841172179523
+    ],
+    "F_LR": [
+      0.6376499437199908,
+      -1.6588370443695286,
+      0.023162484322993043
+    ],
+    "F_XGB": [
+      0.683834588526493,
+      -1.4087416630620841,
+      0.02934815721611375
+    ],
+    "F_LGBM": [
+      0.6705801871844032,
+      -1.4583576408907333,
+      0.031144233518275496
+    ],
+    "F_Cat": [
+      0.900343504094648,
+      -0.13819474759552028,
+      0.051830876894847056
+    ],
+    "G_LR": [
+      1.1040313248234281,
+      0.8411940400812866,
+      0.05979742975428702
+    ],
+    "G_XGB": [
+      1.2104698306590522,
+      1.3719532188496375,
+      0.09084080294287551
+    ],
+    "G_LGBM": [
+      1.1614731181044873,
+      1.1374143586408392,
+      0.09060073251859324
+    ],
+    "G_Cat": [
+      1.2220571062190064,
+      1.4397204747479246,
+      0.09381289875429542
+    ]
+  },
+  "blend": {
+    "E": 0.45,
+    "F": 0.35,
+    "C": 0.1,
+    "D": 0.1
+  },
+  "features": {
+    "A": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday"
+    ],
+    "B": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday",
+      "recent_binding",
+      "recent_sim_change",
+      "payer_attempts_1h",
+      "payer_attempts_24h",
+      "payer_attempts_30d",
+      "payer_mean_paise_30d",
+      "payer_amount_ratio",
+      "pair_attempts_30d",
+      "payer_device_attempts_30d"
+    ],
+    "C": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday",
+      "name_check",
+      "account_age_days",
+      "handle_age_days",
+      "recipient_attempts_1h",
+      "recipient_attempts_24h",
+      "recipient_attempts_30d",
+      "recipient_mean_paise_30d",
+      "recipient_amount_ratio",
+      "distinct_senders_24h",
+      "recipient_acceleration",
+      "recipient_confirmed_30d",
+      "cluster_confirmed_30d"
+    ],
+    "D": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday",
+      "name_check",
+      "account_age_days",
+      "handle_age_days",
+      "recipient_attempts_1h",
+      "recipient_attempts_24h",
+      "recipient_attempts_30d",
+      "recipient_mean_paise_30d",
+      "recipient_amount_ratio",
+      "distinct_senders_24h",
+      "recipient_acceleration",
+      "recipient_confirmed_30d",
+      "cluster_confirmed_30d",
+      "category",
+      "verified_merchant"
+    ],
+    "E": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday",
+      "recent_binding",
+      "recent_sim_change",
+      "payer_attempts_1h",
+      "payer_attempts_24h",
+      "payer_attempts_30d",
+      "payer_mean_paise_30d",
+      "payer_amount_ratio",
+      "pair_attempts_30d",
+      "payer_device_attempts_30d",
+      "name_check",
+      "account_age_days",
+      "handle_age_days",
+      "recipient_attempts_1h",
+      "recipient_attempts_24h",
+      "recipient_attempts_30d",
+      "recipient_mean_paise_30d",
+      "recipient_amount_ratio",
+      "distinct_senders_24h",
+      "recipient_acceleration",
+      "recipient_confirmed_30d",
+      "cluster_confirmed_30d",
+      "category",
+      "verified_merchant"
+    ],
+    "F": [
+      "amount_paise",
+      "payment_type",
+      "initiation",
+      "hour",
+      "weekday",
+      "recent_binding",
+      "recent_sim_change",
+      "payer_attempts_1h",
+      "payer_attempts_24h",
+      "payer_attempts_30d",
+      "payer_mean_paise_30d",
+      "payer_amount_ratio",
+      "pair_attempts_30d",
+      "payer_device_attempts_30d",
+      "name_check",
+      "account_age_days",
+      "handle_age_days",
+      "recipient_attempts_1h",
+      "recipient_attempts_24h",
+      "recipient_attempts_30d",
+      "recipient_mean_paise_30d",
+      "recipient_amount_ratio",
+      "distinct_senders_24h",
+      "recipient_acceleration",
+      "recipient_confirmed_30d",
+      "cluster_confirmed_30d",
+      "category",
+      "verified_merchant"
+    ]
+  }
+}
