@@ -255,6 +255,12 @@ export const OverviewPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {['localhost','127.0.0.1'].includes(window.location.hostname) && (
+            <a href="http://127.0.0.1:8771/shadow" target="_blank" rel="noreferrer"
+               className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border border-blue-500/30 text-blue-500">
+              <Activity size={15} /> UPI shadow comparison
+            </a>
+          )}
           <button
             onClick={() => simulateEvent('new_transaction')}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-600/20 transition shadow-sm cursor-pointer"
