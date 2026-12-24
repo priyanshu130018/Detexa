@@ -6,8 +6,9 @@ AI Prediction REST API endpoints: Single/Batch Indian Banking Fraud & Behavioral
 
 import logging
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import Body, APIRouter, Depends, HTTPException, status
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.shap import ShapJob
@@ -219,11 +220,44 @@ def predict_realtime(
 @router.get("/realtime/shap/{explanation_id}", summary="Retrieve your deferred SHAP result")
 def realtime_shap(explanation_id: UUID, current_user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
-    job = db.query(ShapJob).populate_existing().filter(
+    # Keep snapshots out of polling responses and evaluate expiry in the same query.
+    now = func.clock_timestamp() if db.get_bind().dialect.name == "postgresql" else clock(db)
+    job = db.query(ShapJob.state, ShapJob.model_version, ShapJob.result).filter(
         ShapJob.id == explanation_id, ShapJob.owner_id == current_user.id,
-        ShapJob.expires_at.is_(None) | (ShapJob.expires_at > clock(db)),
+        ShapJob.expires_at.is_(None) | (ShapJob.expires_at > now),
     ).one_or_none()
     if job is None:
         raise HTTPException(status_code=404, detail="Explanation missing or expired")
     state = "pending" if job.state in ("queued", "running") else job.state
     return {"status": state, "model_version": job.model_version, "shap_drivers": job.result}
+
+
+@router.post("/realtime/batch", summary="Score up to 64 payments with deferred explanations")
+def realtime_batch(payloads: list[TransactionIn] = Body(min_length=1, max_length=64),
+                   db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.ml.inference import get_inference_service
+    from app.feature_store import get_feature_store
+    from app.graph import get_graph_service
+
+    requests = [dict(user_key=str(p.customer_id or p.user_id or current_user.id),
+                     current_amount=p.transaction_amount or p.amount or 0.0,
+                     current_merchant=p.merchant, current_category=p.merchant_category or p.category,
+                     current_device=p.device_fingerprint, current_ip=p.ip_address,
+                     current_country=p.country or "IN") for p in payloads]
+    features = get_feature_store().get_hot_batch(requests)
+    graph = get_graph_service()
+    rows = [(p.model_dump(), hot, graph.get_features(
+        user_id=req["user_key"], current_device_fp=p.device_fingerprint, current_ip=p.ip_address))
+        for p, req, hot in zip(payloads, requests, features, strict=True)]
+    try:
+        scored = get_inference_service().predict_deferred_batch(rows)
+    except RuntimeError as exc:
+        raise HTTPException(503, "Batch scoring unavailable") from exc
+    now = clock(db)
+    jobs = [make_job(task, result.model_version, owner_id=current_user.id, now=now)
+            for result, task in scored]
+    response = [{**result.to_dict(), "shap_status": "pending", "explanation_id": str(job.id)}
+                for (result, _), job in zip(scored, jobs)]
+    db.add_all(jobs)
+    db.commit()
+    return response

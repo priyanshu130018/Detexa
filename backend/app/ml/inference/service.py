@@ -353,20 +353,7 @@ class FraudInferenceService:
 
     # ── Prediction Path ──────────────────────────────────────────────────────
 
-    def predict(
-        self,
-        payload: Dict[str, Any],
-        redis_features: Optional[Any] = None,
-        graph_features: Optional[Any] = None,
-        *,
-        defer_shap: Optional[Callable[[ShapTask], None]] = None,
-    ) -> LowLatencyInferenceResult:
-        """
-        Executes fast, validated inference on a single banking transaction event.
-        Raises on invalid model output or prediction failures.
-        """
-        t0 = time.perf_counter()
-
+    def _prepare_row(self, payload, redis_features, graph_features):
         # Step 1: Feature Validation & Sanitization
         val_res = self.validate_features(payload)
 
@@ -388,6 +375,48 @@ class FraudInferenceService:
             logger.warning(f"UnifiedFeatureBuilder error ({build_exc}); using sanitized input.")
             df_input = pd.DataFrame([val_res.sanitized_features])
 
+        return val_res, df_input
+
+    def predict_deferred_batch(self, rows):
+        """Return ordered (result, frozen task) pairs, with one native prediction call."""
+        if (self._booster is None or self._onnx_session is not None or
+                not isinstance(self._preprocessor, IeeeCisDataPreprocessor)):
+            raise RuntimeError("Deferred batches require native XGBoost")
+        start = time.perf_counter()
+        prepared = [self._prepare_row(*row) for row in rows]
+        matrix = np.vstack([
+            self._preprocessor.transform_realtime(data) if isinstance(data, dict)
+            else self._preprocessor.transform(data).astype(np.float32, copy=False)
+            for _, data in prepared
+        ])
+        validate_feature_alignment(self._preprocessor.get_feature_names_out(),
+                                   self._expected_feature_names, matrix_width=matrix.shape[1])
+        scores = self._booster.inplace_predict(matrix)
+        if len(scores) != len(rows):
+            raise ValueError("Unexpected prediction count")
+        output = []
+        for i, (validation, data) in enumerate(prepared):
+            tasks = []
+            result = self._result(float(scores[i]), start, "xgboost_booster_inplace",
+                                  validation, data, matrix[i:i+1], tasks.append)
+            output.append((result, tasks[0]))
+        return output
+
+    def predict(
+        self,
+        payload: Dict[str, Any],
+        redis_features: Optional[Any] = None,
+        graph_features: Optional[Any] = None,
+        *,
+        defer_shap: Optional[Callable[[ShapTask], None]] = None,
+    ) -> LowLatencyInferenceResult:
+        """
+        Executes fast, validated inference on a single banking transaction event.
+        Raises on invalid model output or prediction failures.
+        """
+        t0 = time.perf_counter()
+
+        val_res, df_input = self._prepare_row(payload, redis_features, graph_features)
         # Step 3: Low-Latency Inference Execution
         fraud_prob = float("nan")
         engine_used = self._active_engine
@@ -435,6 +464,9 @@ class FraudInferenceService:
         except Exception as exc:
             raise RuntimeError(f"Inference failed using {engine_used}") from exc
 
+        return self._result(fraud_prob, t0, engine_used, val_res, df_input, X_transformed, defer_shap)
+
+    def _result(self, fraud_prob, t0, engine_used, val_res, df_input, X_transformed, defer_shap):
         if not np.isfinite(fraud_prob):
             raise ValueError("Non-finite model prediction")
         fraud_prob = float(np.clip(fraud_prob, 0.0, 1.0))

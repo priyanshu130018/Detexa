@@ -104,10 +104,36 @@ class KafkaEventProducer:
         topic: Optional[str] = None,
     ) -> bool:
         """Publish raw transaction ingestion event to Kafka."""
-        target_topic = topic or settings.kafka_transactions_topic
-        partition_key = event.header.partition_key or event.payload.user_id or event.payload.transaction_ref
-        payload_dict = event.model_dump()
-        return self._send(target_topic, partition_key, payload_dict)
+        return self.send_transactions([event], topic)
+
+    def send_transactions(self, events, topic=None):
+        """Submit in partition order, then await broker acknowledgement for every record."""
+        target = topic or settings.kafka_transactions_topic
+        records = [(event.header.partition_key or event.payload.user_id or event.payload.transaction_ref,
+                    event.model_dump()) for event in events]
+        if not self._enabled:
+            return all(self._send(target, key, data) for key, data in records)
+        if self._producer is None:
+            return False
+        deadline = time.monotonic() + 10
+        try:
+            if hasattr(self._producer, "produce"):
+                reports = []
+                for key, data in records:
+                    self._producer.produce(topic=target, key=key,
+                                           value=json.dumps(data, default=str).encode("utf-8"),
+                                           callback=lambda err, msg: reports.append(err))
+                while len(reports) < len(records) and time.monotonic() < deadline:
+                    self._producer.poll(.01)
+                return len(reports) == len(records) and all(e is None for e in reports)
+            futures = [self._producer.send(topic=target, key=key, value=data)
+                       for key, data in records]
+            for future in futures:
+                future.get(timeout=max(0, deadline - time.monotonic()))
+            return True
+        except Exception as exc:
+            logger.error("Kafka transaction delivery unconfirmed: %s", type(exc).__name__)
+            return False
 
     def send_scored_event(
         self,

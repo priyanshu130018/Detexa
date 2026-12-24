@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, HTTPException, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -60,8 +60,25 @@ def ingest_transaction_stream(
     ),
     current_user: User = Depends(get_current_user),
 ) -> IngestionReceipt:
-    producer = KafkaEventProducer.get_instance()
+    event, receipt = _prepare_ingestion(payload, current_user, idempotency_key)
+    if not KafkaEventProducer.get_instance().send_transaction_event(event):
+        raise HTTPException(503, "Delivery unconfirmed. Retry with the same transaction reference.")
+    return receipt
 
+
+@router.post("/transactions/batch", response_model=List[IngestionReceipt], status_code=202)
+def ingest_batch(payloads: List[TransactionPayload] = Body(min_length=1, max_length=64),
+                 current_user: User = Depends(get_current_user)):
+    refs = [p.transaction_ref for p in payloads]
+    if len(set(refs)) != len(refs) or not all(refs):
+        raise HTTPException(422, "Provide distinct transaction references")
+    events, receipts = zip(*(_prepare_ingestion(p, current_user, p.transaction_ref) for p in payloads))
+    if not KafkaEventProducer.get_instance().send_transactions(events):
+        raise HTTPException(503, "Partial delivery possible. Retry with the same transaction references.")
+    return receipts
+
+
+def _prepare_ingestion(payload, current_user, idempotency_key):
     effective_idempotency_key = idempotency_key or str(uuid.uuid4())
     if not payload.user_id:
         payload.user_id = str(current_user.id)
@@ -75,9 +92,7 @@ def ingest_transaction_stream(
     )
 
     ingestion_event = TransactionIngestionEvent(header=event_header, payload=payload)
-    producer.send_transaction_event(ingestion_event)
-
-    return IngestionReceipt(
+    return ingestion_event, IngestionReceipt(
         event_id=event_header.event_id,
         idempotency_key=effective_idempotency_key,
         transaction_ref=payload.transaction_ref,

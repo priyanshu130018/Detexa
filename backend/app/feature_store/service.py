@@ -192,6 +192,52 @@ class RedisFeatureStoreService:
 
     # ── 2. Feature Retrieval & Serving (Read Path) ───────────────────────────
 
+    @staticmethod
+    def _queue_reads(pipe, user_key, ts):
+        txns_key = FeatureKeyBuilder.transactions_zset_key(user_key)
+        fails_key = FeatureKeyBuilder.failed_auth_zset_key(user_key)
+        merch_key = FeatureKeyBuilder.merchants_set_key(user_key)
+        cat_key = FeatureKeyBuilder.categories_set_key(user_key)
+        dev_key = FeatureKeyBuilder.devices_set_key(user_key)
+        ip_key = FeatureKeyBuilder.ips_set_key(user_key)
+        geo_key = FeatureKeyBuilder.countries_set_key(user_key)
+        counters_key = FeatureKeyBuilder.counters_hash_key(user_key)
+        latest_key = FeatureKeyBuilder.latest_state_hash_key(user_key)
+
+        # 1. Fetch 24h transactions (with scores)
+        pipe.zrangebyscore(txns_key, min=ts - 86400, max=ts, withscores=True)
+        # 2. Fetch 1h failed auths
+        pipe.zrangebyscore(fails_key, min=ts - 3600, max=ts, withscores=True)
+        # 3. Fetch distinct sets
+        pipe.smembers(merch_key)
+        pipe.smembers(cat_key)
+        pipe.smembers(dev_key)
+        pipe.smembers(ip_key)
+        pipe.smembers(geo_key)
+        # 4. Fetch counters and latest metadata
+        pipe.hgetall(counters_key)
+        pipe.hgetall(latest_key)
+
+
+    def get_hot_batch(self, requests):
+        """Read one bounded batch using a shared cutoff and one Redis pipeline."""
+        ts = time.time()
+        client = self._get_client()
+        if client is not None and requests:
+            try:
+                pipe = client.pipeline(transaction=False)
+                for request in requests:
+                    self._queue_reads(pipe, request["user_key"], ts)
+                rows = pipe.execute()
+                if len(rows) != 9 * len(requests):
+                    raise ValueError("Unexpected Redis response length")
+                return [self.get_hot_features(**request, timestamp=ts,
+                                              _results=rows[i*9:i*9+9])
+                        for i, request in enumerate(requests)]
+            except Exception:
+                logger.warning("Redis batch read failed, retrying individual lookups")
+        return [self.get_hot_features(**request, timestamp=ts) for request in requests]
+
     def get_hot_features(
         self,
         user_key: str,
@@ -202,14 +248,15 @@ class RedisFeatureStoreService:
         current_ip: Optional[str] = None,
         current_country: str = "US",
         timestamp: Optional[float] = None,
+        _results=None,
     ) -> HotFeatureVector:
         """
         Retrieves and computes sliding-window features for real-time ML scoring in a single roundtrip.
         """
         ts = timestamp or time.time()
-        client = self._get_client()
+        client = self._get_client() if _results is None else None
 
-        if client is None:
+        if client is None and _results is None:
             if self.is_enabled:
                 logger.warning(
                     f"Redis is enabled but connection is unreachable at {self.settings.redis_url}. "
@@ -224,33 +271,12 @@ class RedisFeatureStoreService:
                 timestamp=ts,
             )
 
-        txns_key = FeatureKeyBuilder.transactions_zset_key(user_key)
-        fails_key = FeatureKeyBuilder.failed_auth_zset_key(user_key)
-        merch_key = FeatureKeyBuilder.merchants_set_key(user_key)
-        cat_key = FeatureKeyBuilder.categories_set_key(user_key)
-        dev_key = FeatureKeyBuilder.devices_set_key(user_key)
-        ip_key = FeatureKeyBuilder.ips_set_key(user_key)
-        geo_key = FeatureKeyBuilder.countries_set_key(user_key)
-        counters_key = FeatureKeyBuilder.counters_hash_key(user_key)
-        latest_key = FeatureKeyBuilder.latest_state_hash_key(user_key)
-
         try:
-            pipe = client.pipeline(transaction=False)
-            # 1. Fetch 24h transactions (with scores)
-            pipe.zrangebyscore(txns_key, min=ts - 86400, max=ts, withscores=True)
-            # 2. Fetch 1h failed auths
-            pipe.zrangebyscore(fails_key, min=ts - 3600, max=ts, withscores=True)
-            # 3. Fetch distinct sets
-            pipe.smembers(merch_key)
-            pipe.smembers(cat_key)
-            pipe.smembers(dev_key)
-            pipe.smembers(ip_key)
-            pipe.smembers(geo_key)
-            # 4. Fetch counters and latest metadata
-            pipe.hgetall(counters_key)
-            pipe.hgetall(latest_key)
-
-            results = pipe.execute()
+            results = _results
+            if results is None:
+                pipe = client.pipeline(transaction=False)
+                self._queue_reads(pipe, user_key, ts)
+                results = pipe.execute()
 
             raw_txns = results[0]  # List of (payload_str, score)
             raw_fails = results[1]

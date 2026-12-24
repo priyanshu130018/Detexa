@@ -41,13 +41,30 @@ def main():
                 break
             time.sleep(0.1)
         assert result.json()["status"] == "ready" and len(result.json()["shap_drivers"]) == 5
-        for i in range(3):
-            response = client.post("streaming/transactions", json={
-                "customer_id": tag, "transaction_ref": f"{tag}-{i}",
-                "amount": 200 + i, "transaction_type": "UPI", "timestamp": int(time.time()) + i,
-            })
-            response.raise_for_status()
-            assert response.status_code == 202
+        payments = [
+            {"customer_id": tag, "transaction_ref": f"{tag}-{i}", "amount": 200 + i,
+             "transaction_type": "UPI", "timestamp": int(time.time()) + i}
+            for i in range(3)
+        ]
+        batch = client.post("predict/realtime/batch", json=payments)
+        batch.raise_for_status()
+        tickets = batch.json()
+        assert len(tickets) == 3
+        for item in tickets:
+            for _ in range(50):
+                reply = client.get(f"predict/realtime/shap/{item['explanation_id']}")
+                reply.raise_for_status()
+                if reply.json()["status"] == "ready":
+                    break
+                time.sleep(.1)
+            assert len(reply.json()["shap_drivers"]) == 5
+        first = client.post("streaming/transactions", json=payments[0])
+        first.raise_for_status()
+        assert first.status_code == 202
+        batch = client.post("streaming/transactions/batch", json=payments[1:])
+        batch.raise_for_status()
+        assert batch.status_code == 202
+        assert [r["transaction_ref"] for r in batch.json()] == [f"{tag}-1", f"{tag}-2"]
 
     with psycopg2.connect(database, connect_timeout=5) as conn, conn.cursor() as cur:
         for _ in range(30):
