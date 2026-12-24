@@ -1,4 +1,4 @@
-"""Bounded, process-local exact TreeSHAP jobs with immutable scoring inputs."""
+"""Exact single-row and batched TreeSHAP on frozen scoring inputs."""
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 import logging
@@ -19,13 +19,18 @@ class ShapTask:
     matrix: np.ndarray
 
     def __call__(self) -> Drivers:
-        # The inference service validated the feature order and width before scoring.
+        return self.compute_batch()[0]
+
+    def compute_batch(self) -> list[Drivers]:
         dmat = xgb.DMatrix(self.matrix, nthread=1)
-        values = self.booster.predict(dmat, pred_contribs=True, validate_features=False)[0, :-1]
-        if len(values) != len(self.names) or not np.isfinite(values).all():
+        values = self.booster.predict(dmat, pred_contribs=True, validate_features=False)[:, :-1]
+        if values.shape != (len(self.matrix), len(self.names)) or not np.isfinite(values).all():
             raise ValueError("Invalid TreeSHAP contributions")
-        ranked = sorted(zip(self.names, values.tolist()), key=lambda pair: abs(pair[1]), reverse=True)
-        return [{"feature": name, "shap_value": round(value, 4)} for name, value in ranked[:5]]
+        output = []
+        for row in values:
+            ranked = sorted(zip(self.names, row.tolist()), key=lambda pair: abs(pair[1]), reverse=True)
+            output.append([{"feature": name, "shap_value": round(value, 4)} for name, value in ranked[:5]])
+        return output
 
 
 class ShapExecutor:

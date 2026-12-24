@@ -15,7 +15,6 @@ Kafka Source (`detexa.transactions.raw`)
         └── Kafka Scored & Alert Sink (`detexa.transactions.scored`, `detexa.alerts.high_risk`)
 """
 
-from functools import partial
 import json
 import logging
 import time
@@ -26,7 +25,6 @@ from stream_worker.operators.decision_operator import DecisionOperator
 from stream_worker.operators.feature_enrichment_operator import FeatureEnrichmentOperator
 from stream_worker.operators.fraud_scoring_operator import FraudScoringOperator
 from stream_worker.operators.kafka_sink import KafkaSinkOperator
-from app.ml.inference.shap_jobs import shap_executor
 from stream_worker.operators.postgres_sink import PostgreSQLSinkOperator
 
 logger = logging.getLogger("detexa.stream_worker.job")
@@ -88,7 +86,8 @@ class KafkaRedisStreamJob:
 
         # Step 4: Idempotent Database Sink
         try:
-            prediction_id = self.postgres_sink.write_event(
+            self.postgres_sink.write_event(
+                shap_task=tasks[0] if tasks else None,
                 event=enriched_event,
                 fraud_score=fraud_score,
                 risk_level_str=risk_level,
@@ -101,12 +100,6 @@ class KafkaRedisStreamJob:
         except Exception as exc:
             logger.error(f"PostgreSQL Sink Error for {enriched_event.transaction_ref}: {exc}")
             raise
-
-        # Never attach a replayed event's explanation to an earlier prediction.
-        if prediction_id is not None and tasks:
-            deliver = partial(self.postgres_sink.save_shap, prediction_id)
-            if shap_executor.submit(tasks[0], deliver) is None:
-                shap_executor.run(tasks[0], deliver)
 
         # Step 5: Outbound Kafka Sink
         try:

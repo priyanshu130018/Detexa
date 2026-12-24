@@ -77,6 +77,29 @@ services:
       - detexa_network
     restart: "no"
 
+  shap-worker:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
+    entrypoint: ["python", "-m", "app.ml.inference.shap_worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
+      SECRET_KEY: ${SECRET_KEY:-detexa_secure_secret_key_placeholder_min_32_chars}
+      OMP_NUM_THREADS: "1"
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - detexa_network
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.path.getmtime('/tmp/detexa-shap') < 30"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   # ── 4. FastAPI Backend Server (AI Inference & Decision Engine) ────────────
   backend:
     image: ${COMPOSE_PROJECT_NAME}-backend

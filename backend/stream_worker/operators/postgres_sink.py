@@ -13,6 +13,7 @@ import uuid
 
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
+from app.ml.inference.shap_queue import make_job, clock
 from sqlalchemy.orm import sessionmaker, Session
 
 from stream_worker.config import worker_config
@@ -76,20 +77,6 @@ class PostgreSQLSinkOperator:
         self.engine = create_engine(self.db_url, **engine_kwargs)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
 
-    def save_shap(self, prediction_id, drivers):
-        """Write only the explanation columns in a fresh background transaction."""
-        if drivers is None:
-            return
-        with self.SessionLocal.begin() as db:
-            count = db.query(FraudPrediction).filter_by(id=prediction_id).update(
-                {FraudPrediction.shap_values: drivers}, synchronize_session=False,
-            )
-            if count != 1:
-                raise LookupError("Prediction missing during SHAP delivery")
-            db.query(FraudAlert).filter_by(prediction_id=prediction_id).update(
-                {FraudAlert.shap_values: drivers}, synchronize_session=False,
-            )
-
     def write_event(
         self,
         event: StreamEnrichedEvent,
@@ -100,6 +87,7 @@ class PostgreSQLSinkOperator:
         shap_drivers: Optional[List[Dict[str, Any]]],
         latency_ms: float,
         model_version: str = "2.0.0",
+        shap_task=None,
     ):
         """
         Idempotent write into normalized PostgreSQL tables.
@@ -295,6 +283,9 @@ class PostgreSQLSinkOperator:
             )
             session.add(audit)
 
+            if shap_task is not None:
+                session.add(make_job(shap_task, model_version, prediction_id=pred.id,
+                                     now=clock(session)))
             prediction_id = pred.id
             session.commit()
             return prediction_id
@@ -302,7 +293,7 @@ class PostgreSQLSinkOperator:
             session.rollback()
             # If a concurrent worker inserted the same transaction_ref, ignore duplicate
             err_msg = str(ie).lower()
-            if "transaction_ref" in err_msg or "unique" in err_msg or "uq" in err_msg:
+            if "transaction_ref" in err_msg:
                 logger.warning(f"Duplicate transaction_ref {event.transaction_ref} caught during commit: {ie}")
                 return
             raise ie

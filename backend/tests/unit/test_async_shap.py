@@ -1,5 +1,9 @@
 """Deferred explanations must use the original row, stay bounded, and never alter verdicts."""
 from threading import Event
+from datetime import timedelta
+from sqlalchemy.orm import sessionmaker
+from app.db.shap import ShapJob
+from app.ml.inference.shap_queue import claim, finish, process_once, clock, make_job, purge_expired
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -49,53 +53,79 @@ def test_executor_limits_failures_and_recovery():
         executor.pool.shutdown(wait=True)
 
 
-def test_api_ticket_is_private_and_matches_inline(client, auth_headers, monkeypatch):
-    cache = {}
-    release, completed = Event(), Event()
-    original = ShapTask.__call__
+@pytest.fixture
+def factory(db_session):
+    return sessionmaker(bind=db_session.connection(), join_transaction_mode="create_savepoint")
 
-    def hold(task):
-        assert release.wait(10)
-        return original(task)
 
-    def write(key, value, ttl_seconds):
-        assert ttl_seconds == 300
-        cache[key] = value
-        if value["status"] != "pending":
-            completed.set()
-        return True
-
-    monkeypatch.setattr(predict, "cache_set", write)
-    monkeypatch.setattr(predict, "cache_get", cache.get)
+def test_api_ticket_is_private_and_matches_inline(client, auth_headers, db_session, factory):
     url = "/api/v1/predict/realtime"
     payload = {"transaction_amount": 150.25, "transaction_hour": 14}
     inline = client.post(url, json=payload, headers=auth_headers).json()
-    assert inline["shap_drivers"]
-    monkeypatch.setattr(ShapTask, "__call__", hold)
-    try:
-        response = client.post(url + "?defer_shap=true", json=payload, headers=auth_headers)
-        assert response.status_code == 200
-        ticket = response.json()
-        assert ticket["shap_status"] == "pending" and ticket["shap_drivers"] is None
-        assert ticket["fraud_probability"] == inline["fraud_probability"]
-        path = url + "/shap/" + ticket["explanation_id"]
-        assert client.get(path, headers=auth_headers).json()["status"] == "pending"
-        assert client.get(path).status_code in (401, 403)
-        with pytest.raises(predict.HTTPException) as exc:
-            predict.realtime_shap(ticket["explanation_id"], SimpleNamespace(id=uuid4()))
-        assert exc.value.status_code == 404
-    finally:
-        release.set()
-    assert completed.wait(5)
+    ticket = client.post(url + "?defer_shap=true", json=payload, headers=auth_headers).json()
+    assert ticket["shap_status"] == "pending" and ticket["shap_drivers"] is None
+    assert ticket["fraud_probability"] == inline["fraud_probability"]
+    path = url + "/shap/" + ticket["explanation_id"]
+    assert client.get(path, headers=auth_headers).json()["status"] == "pending"
+    assert client.get(path).status_code in (401, 403)
+    with pytest.raises(predict.HTTPException) as exc:
+        predict.realtime_shap(ticket["explanation_id"], SimpleNamespace(id=uuid4()), db_session)
+    assert exc.value.status_code == 404
+    assert process_once(factory, get_inference_service()) == 1
     stored = client.get(path, headers=auth_headers).json()
     assert stored["status"] == "ready"
     assert stored["shap_drivers"] == inline["shap_drivers"]
-    cache.clear()
+    db_session.query(ShapJob).one().expires_at = clock(db_session) - timedelta(seconds=1)
+    db_session.flush()
     assert client.get(path, headers=auth_headers).status_code == 404
+    purge_expired(factory)
+    assert db_session.query(ShapJob).count() == 0
 
 
-def test_no_redis_returns_inline_result(client, auth_headers, monkeypatch):
-    monkeypatch.setattr(predict, "cache_set", lambda *a, **kw: False)
+def test_retry_and_fencing(factory, test_user):
+    service = get_inference_service()
+    tasks = []
+    service.predict({"transaction_amount": 100}, defer_shap=tasks.append)
+    with factory.begin() as db:
+        job = make_job(tasks[0], service.MODEL_VERSION, owner_id=test_user.id)
+        key = job.id
+        db.add(job)
+    old, rows = claim(factory, lease_seconds=-1)
+    assert len(rows) == 1
+    token, rows = claim(factory)
+    assert len(rows) == 1 and not claim(factory)[1]
+    assert finish(factory, old, {key: []}, {}) == 0
+    assert finish(factory, token, {}, {key: "Transient"}) == 1
+    assert not claim(factory)[1]
+    with factory.begin() as db:
+        db.get(ShapJob, key).available_at = clock(db) - timedelta(seconds=1)
+    assert process_once(factory, service) == 1
+    assert finish(factory, old, {key: []}, {}) == 0
+    with factory() as db:
+        job = db.get(ShapJob, key)
+        assert job.result == tasks[0]() and job.attempts == 3 and job.features is None
+
+
+def test_wrong_model_exhausts_retries(factory, test_user):
+    service = get_inference_service()
+    tasks = []
+    service.predict({"transaction_amount": 100}, defer_shap=tasks.append)
+    with factory.begin() as db:
+        job = make_job(tasks[0], "old", owner_id=test_user.id)
+        key = job.id
+        db.add(job)
+    for _ in range(5):
+        with factory.begin() as db:
+            db.get(ShapJob, key).available_at = clock(db) - timedelta(seconds=1)
+        assert process_once(factory, service) == 1
+    with factory() as db:
+        job = db.get(ShapJob, key)
+        assert job.state == "failed" and job.error == "ModelMismatch"
+        assert job.features is None and job.attempts == 5
+
+
+def test_submission_failure_returns_inline_result(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(predict, "make_job", Mock(side_effect=RuntimeError))
     response = client.post("/api/v1/predict/realtime?defer_shap=true",
                            json={"transaction_amount": 100}, headers=auth_headers)
     assert response.status_code == 200
@@ -110,30 +140,16 @@ def test_committed_prediction_and_alert_receive_same_drivers(tmp_path, monkeypat
     job = KafkaRedisStreamJob(enrichment_op=FeatureEnrichmentOperator(use_redis=False),
                               postgres_sink=sink, kafka_sink=Mock())
     monkeypatch.setattr(job.decision_op, "evaluate", lambda **kw: ("BLOCK", "High", ["TEST"]))
-    release, completed = Event(), Event()
-    original = sink.save_shap
-    calls = []
-
-    def store(prediction_id, drivers):
-        calls.append(prediction_id)
-        assert release.wait(10)
-        original(prediction_id, drivers)
-        completed.set()
-
-    monkeypatch.setattr(sink, "save_shap", store)
     event = {"transaction_ref": "async-1", "customer_id": "x", "amount": 120.0}
-    try:
-        result = job.process_single_event(event)
-        assert result["decision"] == "BLOCK" and result["shap_values"] is None
-        with sink.SessionLocal() as db:
-            assert db.query(FraudPrediction).one().shap_values is None
-        job.process_single_event(event)
-    finally:
-        release.set()
-    assert completed.wait(5)
+    result = job.process_single_event(event)
+    assert result["decision"] == "BLOCK" and result["shap_values"] is None
+    job.process_single_event(event)
+    with sink.SessionLocal() as db:
+        assert db.query(FraudPrediction).one().shap_values is None
+        assert db.query(ShapJob).one().prediction_id == db.query(FraudPrediction).one().id
+    assert process_once(sink.SessionLocal, get_inference_service()) == 1
     with sink.SessionLocal() as db:
         prediction = db.query(FraudPrediction).one()
-        assert calls == [prediction.id]
         assert prediction.shap_values == db.query(FraudAlert).one().shap_values
         assert len(prediction.shap_values) == 5
         assert prediction.fraud_score == result["fraud_score"]

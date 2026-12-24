@@ -11,34 +11,64 @@ Check the returned `status` for `pending`, `ready` or `failed`. Use bounded
 polling with backoff. Completed results expire after five minutes. Missing,
 expired and other users' IDs return HTTP 404.
 
-When Redis cannot accept a pending record or the queue is full, the caller
-computes the explanation inline. The response then includes `shap_status`
-and no ticket. Requests without the query flag and the existing transaction
-endpoint retain inline explanations.
+If submission fails, the API attempts inline computation without issuing
+a ticket. The default synchronous endpoint behavior remains unchanged.
 
-## Stream worker
+## Deploy and operate
 
-By default the worker commits the prediction and any alert before queuing
-TreeSHAP. Scored Kafka events may have null explanation fields. Consumers
-that need the drivers immediately can set `ASYNC_SHAP=false` in the worker
-environment and restart it. In-memory SQLite uses inline explanations.
+Apply `alembic upgrade head` from backend before starting producers. Run
+`python -m app.ml.inference.shap_worker` with the same PostgreSQL database
+and model artifacts as the API and stream worker. Compose starts one worker.
+Scale with `docker compose up -d --scale shap-worker=6` after building the
+backend image. Use PostgreSQL for concurrent consumers. In-memory SQLite
+streaming runs inline. Set `ASYNC_SHAP=false` for inline stream explanations.
 
-A background thread writes only the prediction and alert SHAP columns in a
-separate transaction keyed by prediction ID. Duplicate deliveries do not
-schedule new work against the original prediction. There is no second Kafka
-decision event. An explanation failure does not reverse a fraud decision.
+Stream predictions, alerts and explanation jobs commit together. Replays
+cannot schedule another job for an existing prediction. Kafka events can
+contain null SHAP fields. Read the saved prediction for the completed result.
+Workers update only explanation fields on predictions and alerts.
 
-Each process uses two threads with a combined limit of 128 outstanding jobs.
-The job holds the original model reference, feature names and a read-only
-copy of the transformed row. It never re-reads changing Redis features. When
-saturated, the stream worker computes inline before sending the Kafka event.
+Workers claim up to 16 rows with SKIP LOCKED. A 60-second lease permits
+recovery after a crash. Execution is at least once. Only the current lease
+holder can commit a result. Computation failures retry after 1, 2, 4 and
+8 seconds. A fifth failure or expired fifth lease marks the job failed.
+Each attempt checks the model version and ordered feature names. Use a
+unique version for every model release and drain outstanding jobs before
+switching versions. Jobs retain transformed float32 inputs until terminal
+status. Protect the database and backups accordingly. Workers purge terminal
+jobs after five minutes. Saved predictions retain their explanations.
 
-The queue is process-local. A crash can lose queued work. If Redis or the
-database fails during result delivery, the failure is logged and a ticket can
-remain pending until expiry. Use a durable outbox before relying on this for
-guaranteed explanation delivery.
+Monitor queued count, overdue leases, disk usage and failures. The queue has
+no admission limit. Alert on sustained backlog growth and collect failure
+counts before cleanup. Worker heartbeats only indicate a responsive loop.
 
-## Local sustained benchmark
+## Load and crash benchmark
+
+From backend, set DATABASE_URL to a disposable PostgreSQL instance on
+127.0.0.1, set OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1, then run
+`python ../scripts/benchmark_durable_shap.py <IEEE-CIS-data-directory>`.
+The harness creates and drops its own schema, forces a process to exit
+after claiming eight jobs with a two-second test lease, and verifies the
+recovered results. It then submits preprocessed holdout rows in 50 ms
+batches over two 30-second windows. Six independent consumers run on one
+host. This measures queue delivery and exact TreeSHAP for API jobs.
+It excludes HTTP, scoring, Kafka and stream prediction writes. The older
+benchmark_shap.py measures only the in-process executor baseline.
+
+| Queue index | Offered jobs/s | Ready at 30 s | Backlog | Extra drain (s) | Completed/s including drain |
+|---|---:|---:|---:|---:|---:|
+| Initial | 500 | 10,722 | 4,278 | 13.02 | 348.7 |
+| Initial | 1,000 | 6,562 | 23,438 | 154.44 | 162.7 |
+| Final | 500 | 8,619 | 6,381 | 21.55 | 291.0 |
+| Final | 1,000 | 10,642 | 19,358 | 56.42 | 347.1 |
+
+Both runs recovered 8/8 abandoned jobs and finished all 45,000 submitted
+jobs each. Host load varied and some tests overlapped the initial run.
+These single runs cannot isolate the index effect. Neither sustained
+the offered rates. Measure across hosts before sizing production workers.
+
+## Historical in-process benchmark
+
 
 Detexa 3.0.0-ieee-cis on Windows, 16 logical CPUs, Python 3.11.6.
 The same scoring path ran with inline and deferred explanations.

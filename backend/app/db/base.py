@@ -30,7 +30,10 @@ from app.db.models import (
     JSONType,
 )
 
+from app.db.shap import ShapJob
+
 __all__ = [
+    "ShapJob",
     "Base",
     "User",
     "Merchant",
