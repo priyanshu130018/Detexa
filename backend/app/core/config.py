@@ -113,17 +113,7 @@ class Settings(BaseSettings):
     kafka_client_id: str = Field(default="detexa-backend-v2", description="Kafka client identifier")
     kafka_enabled: bool = Field(default=False, description="Flag to enable Kafka streaming consumers/producers")
 
-    # ── 8. Neo4j Graph Database (Entity Resolution & Fraud Rings) ─────────────
-    neo4j_uri: str = Field(
-        default="bolt://localhost:7687",
-        description="Neo4j connection URI (supports bolt://, neo4j://, neo4j+s:// for AuraDB)",
-    )
-    neo4j_user: str = Field(default="neo4j", description="Neo4j username")
-    neo4j_password: str = Field(default="neo4j_password_placeholder", description="Neo4j password")
-    neo4j_database: str = Field(default="neo4j", description="Target Neo4j database name")
-    neo4j_enabled: bool = Field(default=False, description="Flag to enable Neo4j graph traversal engine")
-
-    # ── 9. ML Models & Inference Thresholds ──────────────────────────────────
+    # ── 8. ML Models & Inference Thresholds ──────────────────────────────────
     model_path: str = Field(default="app/ml/saved", description="Directory path holding serialized .pkl model pipelines")
     banking_model_filename: str = Field(default="banking_fraud_pipeline.pkl", description="Banking fraud classifier filename")
     credit_model_filename: str = Field(default="banking_fraud_pipeline.pkl", description="Legacy alias for fraud classifier filename")

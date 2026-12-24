@@ -35,7 +35,7 @@ export const GraphInvestigationPage: React.FC = () => {
   const [subgraph, setSubgraph] = useState<SubgraphData | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchType, setSearchType] = useState<'user' | 'device' | 'ip'>('user');
-  const [searchKey, setSearchKey] = useState('usr_1001');
+  const [searchKey, setSearchKey] = useState('');
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
 
   const fetchGraphData = useCallback(async () => {
@@ -44,36 +44,40 @@ export const GraphInvestigationPage: React.FC = () => {
       const rings = await graphService.getFraudRings(2, 20).catch(() => []);
       setFraudRings(rings || []);
 
-      // Load initial subgraph
-      const sub = await graphService.getSubgraph(searchType, searchKey, 2).catch(() => null);
-      if (sub && sub.nodes && sub.nodes.length > 0) {
-        setSubgraph(sub);
+      const targetType = searchKey.trim()
+        ? searchType
+        : ((rings && rings[0]?.entity_type?.toLowerCase()) as 'user' | 'device' | 'ip' | undefined) || searchType;
+      const targetKey = searchKey.trim() || rings?.[0]?.entity_key || '';
+
+      if (targetKey) {
+        if (!searchKey.trim()) {
+          setSearchType(targetType);
+          setSearchKey(targetKey);
+        }
+        const sub = await graphService.getSubgraph(targetType, targetKey, 2).catch(() => null);
+        if (sub && sub.nodes && sub.nodes.length > 0) {
+          setSubgraph(sub);
+        } else {
+          setSubgraph({
+            root_id: targetKey,
+            entity_type: targetType,
+            depth: 2,
+            nodes: [],
+            edges: [],
+          });
+        }
       } else {
-        // Fallback default network if Neo4j is offline/empty
         setSubgraph({
-          root_id: searchKey,
-          entity_type: searchType,
+          root_id: '',
+          entity_type: targetType,
           depth: 2,
-          nodes: [
-            { id: 'usr_1001', label: 'User', title: 'User: Priya Sharma', properties: { risk_level: 'High', fraud_txns: 2 } },
-            { id: 'usr_1002', label: 'User', title: 'User: Aarav Patel', properties: { risk_level: 'High', fraud_txns: 3 } },
-            { id: 'dev_fp_98a1', label: 'Device', title: 'Device: Android-14-Samsung', properties: { users_count: 3, is_trusted: false } },
-            { id: 'ip_103_21', label: 'IP', title: 'IP: 103.21.124.5', properties: { is_vpn: true, country: 'IN', state: 'Maharashtra' } },
-            { id: 'mer_reliance', label: 'Merchant', title: 'Merchant: Reliance Digital', properties: { category: 'Electronics' } },
-            { id: 'txn_901', label: 'Transaction', title: 'Txn: ₹25,890.00', properties: { amount: 25890, decision: 'BLOCK' } },
-          ],
-          edges: [
-            { source: 'usr_1001', target: 'dev_fp_98a1', type: 'USES_DEVICE', properties: {} },
-            { source: 'usr_1002', target: 'dev_fp_98a1', type: 'USES_DEVICE', properties: {} },
-            { source: 'usr_1001', target: 'ip_103_21', type: 'USES_IP', properties: {} },
-            { source: 'usr_1002', target: 'ip_103_21', type: 'USES_IP', properties: {} },
-            { source: 'usr_1001', target: 'mer_reliance', type: 'TRANSACTED_WITH', properties: {} },
-            { source: 'usr_1001', target: 'txn_901', type: 'EXECUTED', properties: {} },
-          ],
+          nodes: [],
+          edges: [],
         });
       }
     } catch (err) {
       console.error('Error loading graph data:', err);
+      setSubgraph({ root_id: searchKey, entity_type: searchType, depth: 2, nodes: [], edges: [] });
     } finally {
       setLoading(false);
     }
@@ -128,10 +132,10 @@ export const GraphInvestigationPage: React.FC = () => {
         <div>
           <h1 className="text-2xl lg:text-3xl font-extrabold text-black dark:text-white tracking-tight flex items-center gap-3">
             <Network className="w-8 h-8 text-blue-600 dark:text-blue-400" />
-            Neo4j Fraud Graph & Syndicate Intelligence
+            Entity Link Graph & Syndicate Intelligence
           </h1>
           <p className="text-sm text-black/60 dark:text-white/60 mt-1">
-            Real-time entity resolution, shared device clusters, and multi-hop collusion detection
+            Real-time Redis Sets + PostgreSQL entity resolution, shared device clusters, and collusion detection
           </p>
         </div>
 
@@ -166,7 +170,7 @@ export const GraphInvestigationPage: React.FC = () => {
               type="text"
               value={searchKey}
               onChange={(e) => setSearchKey(e.target.value)}
-              placeholder="e.g. usr_1001 or fp_98a1 or 198.51.100.44"
+              placeholder="Enter customer ID, transaction ref, device fingerprint, or IP"
               className="w-full bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-xl pl-9 pr-4 py-2 text-xs text-black dark:text-white placeholder:text-black/40 dark:placeholder:text-white/40 focus:outline-none focus:border-blue-600"
             />
           </div>
@@ -210,6 +214,12 @@ export const GraphInvestigationPage: React.FC = () => {
 
           {/* SVG Graph Viewport */}
           <div className="relative w-full h-[380px] bg-black/5 dark:bg-white/5 rounded-xl border border-black/10 dark:border-white/10 overflow-hidden flex items-center justify-center transition-colors">
+            {renderNodes.length === 0 ? (
+              <div className="text-center px-6 text-xs text-black/60 dark:text-white/60 space-y-1">
+                <p className="font-semibold text-black dark:text-white">No Entity Subgraph Found</p>
+                <p>Enter a persisted customer ID, device fingerprint, or IP address (or select a ring below) to inspect live Redis + PostgreSQL linkages.</p>
+              </div>
+            ) : (
             <svg className="w-full h-full" viewBox="0 0 600 400">
               {/* Edges */}
               {renderEdges.map((edge, i) => {
@@ -286,6 +296,7 @@ export const GraphInvestigationPage: React.FC = () => {
                 );
               })}
             </svg>
+            )}
           </div>
         </div>
 

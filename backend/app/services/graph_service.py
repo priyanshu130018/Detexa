@@ -1,24 +1,24 @@
 """
 app/services/graph_service.py
 ─────────────────────────────────────────────────────────────────────────────
-Service layer adapter for the Neo4j Graph Subsystem.
+Service layer adapter for the Entity Link Graph Subsystem (Redis Sets + PostgreSQL).
 Enables dependency injection in FastAPI route handlers.
 """
 
 from typing import Any, Dict, List, Optional
 from app.graph import (
+    EntityLinkGraphService,
     FraudRingCluster,
     GraphRiskFeatures,
-    Neo4jGraphService,
     SubgraphVisualization,
     get_graph_service,
 )
 
 
 class GraphService:
-    """FastAPI Service dependency wrapper around the Neo4j Graph Service."""
+    """FastAPI Service dependency wrapper around EntityLinkGraphService (Redis Sets + PostgreSQL)."""
 
-    def __init__(self, service: Optional[Neo4jGraphService] = None):
+    def __init__(self, service: Optional[EntityLinkGraphService] = None):
         self.service = service or get_graph_service()
 
     def sync_transaction(
@@ -26,12 +26,12 @@ class GraphService:
         user_id: str,
         transaction_ref: str,
         amount: float,
-        currency: str = "USD",
+        currency: str = "INR",
         merchant_name: str = "Online Merchant",
         merchant_category: str = "General",
         device_fingerprint: Optional[str] = None,
         ip_address: Optional[str] = None,
-        country: str = "US",
+        country: str = "IN",
         fraud_score: float = 0.0,
         risk_level: str = "Low",
         decision: str = "ALLOW",

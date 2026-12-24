@@ -1,7 +1,7 @@
 """
 app/api/v1/endpoints/graph.py
 ─────────────────────────────────────────────────────────────────────────────
-REST endpoints for Neo4j fraud relationship analysis, graph risk scoring,
+REST endpoints for Entity Link Graph fraud relationship analysis (Redis Sets + PostgreSQL),
 fraud ring exploration, and subgraph visualizations.
 """
 
@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.api.deps import get_current_user
 from app.db.models import User
 from app.graph import (
+    EntityLinkGraphService,
     FraudRingCluster,
     GraphRiskFeatures,
-    Neo4jGraphService,
     SubgraphVisualization,
     get_graph_service,
 )
@@ -21,7 +21,7 @@ from app.graph import (
 router = APIRouter()
 
 
-def get_graph_service_dep() -> Neo4jGraphService:
+def get_graph_service_dep() -> EntityLinkGraphService:
     return get_graph_service()
 
 
@@ -34,7 +34,7 @@ def get_user_graph_features(
     user_id: str,
     device_fingerprint: Optional[str] = Query(None, description="Current device fingerprint to test"),
     ip_address: Optional[str] = Query(None, description="Current IP address to test"),
-    service: Neo4jGraphService = Depends(get_graph_service_dep),
+    service: EntityLinkGraphService = Depends(get_graph_service_dep),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     features: GraphRiskFeatures = service.get_features(
@@ -57,7 +57,7 @@ def get_user_graph_features(
 def list_fraud_rings(
     min_users: int = Query(2, ge=2, description="Minimum distinct users sharing an entity"),
     limit: int = Query(20, ge=1, le=100, description="Max rings to return"),
-    service: Neo4jGraphService = Depends(get_graph_service_dep),
+    service: EntityLinkGraphService = Depends(get_graph_service_dep),
     current_user: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
     rings: List[FraudRingCluster] = service.get_fraud_rings(min_users=min_users, limit=limit)
@@ -87,7 +87,7 @@ def get_entity_subgraph(
     entity_type: str,
     entity_id: str,
     depth: int = Query(2, ge=1, le=3, description="Graph traversal depth"),
-    service: Neo4jGraphService = Depends(get_graph_service_dep),
+    service: EntityLinkGraphService = Depends(get_graph_service_dep),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     # Normalize entity type capitalization
@@ -110,10 +110,10 @@ def get_entity_subgraph(
 
 @router.get(
     "/health",
-    summary="Neo4j Graph Database health status",
-    description="Checks connection status, query latency, and node counts in Neo4j.",
+    summary="Entity Link Graph (Redis + PostgreSQL) health status",
+    description="Checks Redis Sets and PostgreSQL relational entity linkage readiness and table counts.",
 )
 def get_graph_health(
-    service: Neo4jGraphService = Depends(get_graph_service_dep),
+    service: EntityLinkGraphService = Depends(get_graph_service_dep),
 ) -> Dict[str, Any]:
     return service.health()

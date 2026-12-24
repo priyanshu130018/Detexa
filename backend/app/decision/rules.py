@@ -210,10 +210,10 @@ class IPHoppingRule(BaseDecisionRule):
 
 
 class GraphCollusionRule(BaseDecisionRule):
-    """Evaluates Neo4j graph entity sharing and collusion fraud rings."""
+    """Evaluates Redis Sets + PostgreSQL entity sharing and collusion fraud rings."""
 
     def __init__(self):
-        super().__init__("RULE_GRAPH", "Neo4j Graph Relationship & Ring Detection")
+        super().__init__("RULE_GRAPH", "Entity Link Graph Relationship & Ring Detection (Redis + PostgreSQL)")
 
     def evaluate(self, ctx: DecisionContext) -> Optional[RuleEvaluationResult]:
         gr = ctx.graph_risk

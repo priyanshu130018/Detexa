@@ -1,7 +1,8 @@
 """
 app/graph/__init__.py
 ─────────────────────────────────────────────────────────────────────────────
-Neo4j Graph Integration for Fraud Relationship Analysis and Entity Resolution.
+Entity Link Graph Integration (Redis Sets + PostgreSQL) for Fraud Relationship
+Analysis and Collusion Detection.
 """
 
 from app.graph.models import (
@@ -11,10 +12,12 @@ from app.graph.models import (
     GraphRiskFeatures,
     SubgraphVisualization,
 )
-from app.graph.repository import Neo4jGraphRepository
-from app.graph.service import Neo4jGraphService, get_graph_service
+from app.graph.repository import EntityLinkRepository, Neo4jGraphRepository
+from app.graph.service import EntityLinkGraphService, Neo4jGraphService, get_graph_service
 
 __all__ = [
+    "EntityLinkGraphService",
+    "EntityLinkRepository",
     "FraudRingCluster",
     "GraphEdge",
     "GraphNode",
