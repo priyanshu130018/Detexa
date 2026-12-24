@@ -49,7 +49,7 @@ def compute_metrics_at_threshold(y_true, y_prob, threshold):
     y_pred = (y_prob >= threshold).astype(int)
     cm = confusion_matrix(y_true, y_pred)
     tn, fp, fn, tp = cm.ravel()
-    
+
     prec = float(precision_score(y_true, y_pred, zero_division=0))
     rec = float(recall_score(y_true, y_pred, zero_division=0))
     f1 = float(f1_score(y_true, y_pred, zero_division=0))
@@ -108,7 +108,7 @@ def evaluate_all():
         Path(__file__).parent.parent / "app" / "ml" / "saved",
     ]
     saved_dir = next((p for p in saved_dirs if p.exists()), Path("backend/app/ml/saved"))
-    
+
     banking_pipeline_path = saved_dir / "banking_fraud_pipeline.pkl"
     banking_metadata_path = saved_dir / "banking_fraud_pipeline_metadata.json"
     feature_metadata_path = saved_dir / "feature_metadata.json"
@@ -259,7 +259,7 @@ def evaluate_all():
     # ─────────────────────────────────────────────────────────────────────────
     print("\n[4/8] Training & Evaluating Logistic Regression Baseline Model...")
     preprocessor = BankingDataPreprocessor(scaler_type="standard")
-    
+
     t0_pre = time.perf_counter()
     X_train_proc = preprocessor.fit_transform(X_train)
     X_test_proc = preprocessor.transform(X_test)
@@ -386,7 +386,7 @@ def evaluate_all():
         clf = banking_model._pipeline.named_steps.get("classifier")
         pre = banking_model._pipeline.named_steps.get("preprocessor")
         feature_names = pre.get_feature_names() if hasattr(pre, "get_feature_names") else []
-        
+
         if hasattr(clf, "feature_importances_") and len(feature_names) == len(clf.feature_importances_):
             importances = clf.feature_importances_
             feat_imp = sorted(zip(feature_names, importances), key=lambda x: x[1], reverse=True)

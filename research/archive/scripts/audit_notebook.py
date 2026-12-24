@@ -103,7 +103,7 @@ def audit_notebook():
     pipe_path = Path("backend/app/ml/saved/banking_fraud_pipeline.pkl")
     if not pipe_path.exists():
         pipe_path = Path("app/ml/saved/banking_fraud_pipeline.pkl")
-    
+
     pipeline = joblib.load(pipe_path)
     y_test_prob = pipeline.predict_proba(X_test)[:, 1]
 
@@ -136,7 +136,7 @@ def audit_notebook():
     print(f"\n[4] Production Consistency & Artifact Compatibility:")
     inf_service = get_inference_service()
     print(f"    Inference Service Loaded: True (Engine: {inf_service._active_engine})")
-    
+
     test_tx = {
         "customer_id": "CUST_12345",
         "account_type": "Savings",
@@ -159,7 +159,7 @@ def audit_notebook():
     }
     res = inf_service.predict(test_tx)
     print(f"    Inference Service Scoring Sample: Prob = {res.fraud_probability:.4f} (SHAP drivers count = {len(res.shap_drivers) if res.shap_drivers else 0})")
-    
+
     # 5. Notebook JSON File Structure Audit
     nb_path = Path("notebook/indian-banking-fraud.ipynb")
     print(f"\n[5] Notebook File Audit:")
