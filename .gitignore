@@ -78,3 +78,35 @@ checkpoints/
 
 # Local challenger bundles and atomic deployment pointer
 backend/app/ml/saved/.releases/
+
+# Local research bundles, model binaries and raw archives
+/artifacts/*/models/
+/artifacts/paysim_v3/
+/research/archive/paysim_artifacts/
+*.joblib
+*.pkl
+*.zip
+*.parquet.gz
+*.jsonl
+*.jsonl.gz
+*.db
+*.sqlite
+*.ipynb_checkpoints/
+*.env.local
+*.env.production
+
+# Reviewed aggregate tables and schema mappings only
+!/docs/independent_data/dataset_comparison.csv
+!/docs/independent_data/feature_mapping_to_detexa.csv
+!/docs/independent_data/ieee_cis_entity_metrics.csv
+!/docs/independent_data/ieee_cis_feature_comparison.csv
+!/docs/independent_data/ieee_cis_model_comparison.csv
+!/docs/independent_data/ieee_cis_temporal_metrics.csv
+!/docs/independent_data/ieee_cis_threshold_analysis.csv
+!/docs/paysim/paysim_destination_history_analysis.csv
+!/docs/paysim/paysim_false_negative_analysis.csv
+!/docs/paysim/paysim_feature_ablation_results.csv
+!/docs/paysim/paysim_temporal_robustness_results.csv
+!/docs/paysim/paysim_v3_feature_comparison.csv
+!/docs/paysim/paysim_v3_temporal_validation.csv
+!/docs/paysim/paysim_v3_threshold_analysis.csv
