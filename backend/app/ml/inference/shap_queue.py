@@ -6,7 +6,8 @@ import logging
 import uuid
 
 import numpy as np
-from sqlalchemy import case, column, delete, func, select, update, values
+from sqlalchemy import String, case, cast, column, delete, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.models import FraudAlert, FraudPrediction
 from app.db.shap import ShapJob
@@ -92,21 +93,24 @@ def queue_stats(db):
 def _deliver_batch(db, token, results, now):
     """Fence and complete a batch in one UPDATE, then publish stream results atomically."""
     jobs = ShapJob.__table__
-    data = values(column("job_id", jobs.c.id.type), column("drivers", jobs.c.result.type),
-                  name="batch").data(list(results.items()))
+    # A single typed bind keeps SQL text and compilation cost independent of batch size.
+    payload = [{"job_id": str(key), "drivers": drivers} for key, drivers in results.items()]
+    data = func.jsonb_to_recordset(cast(payload, JSONB)).table_valued(
+        column("job_id", UUID), column("drivers", JSONB)).render_derived(with_types=True)
     delivered = db.execute(update(jobs).where(
         jobs.c.id == data.c.job_id, jobs.c.lease == token,
         jobs.c.state == "running", jobs.c.available_at > now,
     ).values(state="ready", lease=None, error=None, features=None, expires_at=now + TTL,
              result=case((jobs.c.prediction_id.is_(None), data.c.drivers.cast(jobs.c.result.type))))
         .returning(jobs.c.id, jobs.c.prediction_id, jobs.c.model_version)).all()
-    stream = [(r.prediction_id, r.model_version, results[r.id])
+    stream = [dict(target=str(r.prediction_id), version=r.model_version, drivers=results[r.id])
               for r in delivered if r.prediction_id is not None]
     if stream:
         pred = FraudPrediction.__table__
         alert = FraudAlert.__table__
-        rows = values(column("target", pred.c.id.type), column("version", pred.c.model_version.type),
-                      column("drivers", pred.c.shap_values.type), name="batch").data(stream)
+        rows = func.jsonb_to_recordset(cast(stream, JSONB)).table_valued(
+            column("target", UUID), column("version", String), column("drivers", JSONB)
+        ).render_derived(with_types=True)
         changed = db.execute(update(pred).where(
             pred.c.id == rows.c.target, pred.c.model_version == rows.c.version,
         ).values(shap_values=rows.c.drivers.cast(pred.c.shap_values.type)))
@@ -158,7 +162,7 @@ def finish(factory, token, results, errors):
         return len(owned)
 
 
-def process_once(factory, service, size=64):
+def process_once(factory, service, size=64, *, cache=None):
     token, rows = claim(factory, size)
     if not rows:
         return 0
@@ -174,7 +178,8 @@ def process_once(factory, service, size=64):
             matrices.append(np.frombuffer(row.features, dtype="<f4"))
     if ids:
         try:
-            drivers = ShapTask(service._booster, names, np.vstack(matrices)).compute_batch()
+            task = ShapTask(service._booster, names, np.vstack(matrices))
+            drivers = cache.explain(task) if cache is not None else task.compute_batch()
             results.update(zip(ids, drivers))
         except Exception:
             # Isolate a bad row before retrying healthy records.

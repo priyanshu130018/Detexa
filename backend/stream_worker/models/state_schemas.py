@@ -76,7 +76,8 @@ class WindowMetrics:
     prior_avg_24h: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        # All window fields are scalars. Avoid recursive dataclass traversal per payment.
+        return vars(self).copy()
 
     @classmethod
     def from_dict(cls, data: Optional[Dict[str, Any]]) -> "WindowMetrics":

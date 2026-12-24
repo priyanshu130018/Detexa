@@ -7,12 +7,14 @@ import time
 import tempfile
 
 from app.db.session import SessionLocal
+from app.ml.inference.shap_reuse import ExplanationCache
 from app.ml.inference.service import get_inference_service
 from app.ml.inference.shap_queue import process_once, purge_expired
 
 
 def main():
     service = get_inference_service()
+    cache = ExplanationCache(service._booster)
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
@@ -20,7 +22,7 @@ def main():
     size = 16
     while not stop.is_set():
         try:
-            n = process_once(SessionLocal, service, size)
+            n = process_once(SessionLocal, service, size, cache=cache)
             size = min(64, size * 2) if n == size else max(16, size // 2)
             if time.monotonic() >= housekeeping:
                 purge_expired(SessionLocal)

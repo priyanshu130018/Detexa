@@ -28,8 +28,9 @@ the partition count can change key routing and requires a planned cutover.
    transaction. The PostgreSQL alert enum uses the lowercase labels in the
    original migration.
 5. Claim pending messages using a transactional delete. Commit the deletion
-   after Kafka acknowledgements and Redis notification publication. Finally
-   commit the next offset for that partition only.
+   after Kafka acknowledgements. Send best-effort Redis dashboard notifications
+   after that commit so a Redis timeout cannot cause durable records to be
+   republished. Finally commit the next offset for that partition only.
 
 Use a unique, stable transaction reference across retries. Reusing an existing
 reference for another payment suppresses that payment. PostgreSQL enforces
@@ -73,6 +74,9 @@ The driver checks Redis counters, prediction and audit counts, alert matching,
 five-driver explanations, pending deliveries and final consumer lag.
 
 ## Local results
+
+For the longer test with scheduled-arrival percentiles, see the
+[five-minute profiling report](stream-performance.md).
 
 One Docker host with 16 logical CPUs and about 8 GB assigned to Docker ran
 two stream workers, five SHAP workers, four Kafka partitions and one local

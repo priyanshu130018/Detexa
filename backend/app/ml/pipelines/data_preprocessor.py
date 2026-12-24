@@ -12,6 +12,7 @@ left-joined on TransactionID).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 from datetime import datetime, timedelta, timezone
 import json
@@ -359,32 +360,46 @@ class IeeeCisDataPreprocessor(BaseEstimator, TransformerMixin):
             values.setdefault("DeviceType", str(values["channel"]))
         return self._encode_row(values)
 
+    @staticmethod
+    @lru_cache(maxsize=16)
+    def _encoding_plan(names, categories):
+        """Cache only column positions, never training maps or payment values."""
+        numeric, encoded = {}, []
+        for j, name in enumerate(names):
+            if name.endswith("_freq"):
+                encoded.append((j, name[:-5], "freq"))
+            elif name.endswith("_te"):
+                encoded.append((j, name[:-3], "target"))
+            elif name in categories:
+                encoded.append((j, name, "category"))
+            else:
+                numeric[name] = j
+        return numeric, encoded
+
     def _encode_row(self, row_vals: Dict[str, Any]) -> np.ndarray:
         out = np.full((1, len(self.feature_names_)), np.nan, dtype=np.float32)
-        for j, feat in enumerate(self.feature_names_):
-            if feat.endswith("_freq"):
-                src = feat[: -len("_freq")]
-                val = row_vals.get(src)
-                if val is not None and not pd.isna(val) and src in self.freq_maps_:
-                    out[0, j] = np.float32(self.freq_maps_[src].get(str(val), 0.0))
-            elif feat.endswith("_te"):
-                src = feat[: -len("_te")]
-                val = row_vals.get(src)
-                if val is not None and not pd.isna(val) and src in self.target_maps_:
-                    out[0, j] = np.float32(self.target_maps_[src].get(str(val), self.global_prior_))
-            elif feat in self.categorical_maps_:
-                val = row_vals.get(feat)
-                if val is not None and not pd.isna(val):
-                    out[0, j] = np.float32(self.categorical_maps_[feat].get(str(val), -1.0))
-            elif feat in row_vals:
-                val = row_vals[feat]
-                if val is not None:
-                    try:
-                        fval = float(val)
-                        if math.isfinite(fval):
-                            out[0, j] = np.float32(fval)
-                    except (TypeError, ValueError):
-                        pass
+        numeric, encoded = self._encoding_plan(tuple(self.feature_names_), tuple(self.categorical_maps_))
+        for name, val in row_vals.items():
+            j = numeric.get(name)
+            if j is not None and val is not None:
+                try:
+                    fval = float(val)
+                    if math.isfinite(fval):
+                        out[0, j] = np.float32(fval)
+                except (TypeError, ValueError):
+                    pass
+        for j, src, kind in encoded:
+            val = row_vals.get(src)
+            if val is None or pd.isna(val):
+                continue
+            if kind == "freq":
+                if src in self.freq_maps_:
+                    out[0, j] = self.freq_maps_[src].get(str(val), 0.0)
+            elif kind == "target":
+                if src in self.target_maps_:
+                    out[0, j] = self.target_maps_[src].get(str(val), self.global_prior_)
+            else:
+                out[0, j] = self.categorical_maps_[src].get(str(val), -1.0)
         return out
 
     def _transform_internal(self, df: pd.DataFrame, use_train_oof: bool) -> np.ndarray:

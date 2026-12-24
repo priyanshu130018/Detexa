@@ -39,7 +39,8 @@ def test_order_and_replay_across_redis_waves():
                                           "total_txns_seen")) == 3
 
 
-def test_recover_after_db_commit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dashboard_timeout", [False, True])
+def test_recover_after_db_commit(tmp_path, monkeypatch, dashboard_timeout, caplog):
     sink = PostgreSQLSinkOperator(db_url=f"sqlite:///{tmp_path / 'batch.db'}")
     Base.metadata.create_all(sink.engine)
     with sink.SessionLocal.begin() as db:
@@ -58,7 +59,14 @@ def test_recover_after_db_commit(tmp_path, monkeypatch):
         for model in (StreamDelivery, Transaction, FraudPrediction, FraudAlert, AuditLog, ShapJob):
             assert db.query(model).count() == 2
     monkeypatch.setattr(job.enrichment_op, "process_batch", Mock(side_effect=AssertionError))
+    if dashboard_timeout:
+        from redis.exceptions import TimeoutError as RedisTimeout
+        notifications = Mock()
+        notifications.pipeline.return_value.execute.side_effect = RedisTimeout()
+        monkeypatch.setattr(job.enrichment_op, "_get_redis", lambda: notifications)
     assert process_batch(job, rows) == 2
+    if dashboard_timeout:
+        assert "Dashboard notification failure for 2 committed payments" in caplog.text
     assert process_batch(job, rows) == 0
     first, second = [call.args[0] for call in producer.send_records.call_args_list]
     assert len(first) == 4

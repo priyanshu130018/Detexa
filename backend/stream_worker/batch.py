@@ -1,6 +1,8 @@
 """Ordered microbatches for the PostgreSQL + Redis stream worker."""
+import logging
 import time
 
+from redis.exceptions import RedisError
 from sqlalchemy import delete, insert, select, text
 
 from app.core.realtime_broadcaster import publish_scored_transaction_to_redis
@@ -79,10 +81,21 @@ def process_batch(job, events, *, with_counts=False):
         messages = [message for row in owned for message in row["messages"]]
         if not job.kafka_sink.producer.send_records(messages):
             raise RuntimeError("Outbound acknowledgement missing, retry partition")
-        pipe = job.enrichment_op._get_redis().pipeline(transaction=False)
+
+    # Kafka has acknowledged delivery and the outbox deletion has committed.
+    # A transient dashboard outage must not replay durable messages.
+    try:
+        client = job.enrichment_op._get_redis()
+        if client is None:
+            raise RedisError("Redis unavailable")
+        pipe = client.pipeline(transaction=False)
         for row in owned:
             publish_scored_transaction_to_redis(row["dashboard"], redis_client=pipe)
         pipe.execute()
+    except (RedisError, OSError) as exc:
+        logging.getLogger(__name__).warning(
+            "Dashboard notification failure for %d committed payments (%s)",
+            len(owned), type(exc).__name__)
     if with_counts:
         return len(owned), sum(row["dashboard"]["decision"] in ("BLOCK", "REVIEW") for row in owned)
     return len(owned)
