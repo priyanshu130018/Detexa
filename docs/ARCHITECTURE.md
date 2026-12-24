@@ -29,13 +29,13 @@ Detexa utilizes a modern **event-driven, lambda-inspired microservices architect
                                   │
                                   ▼ (Consume)
                       ┌───────────────────────┐
-                      │     Apache Flink      │
-                      │  (Sliding Window Agg) │
+                      │Python Streaming Worker│
+                      │ (Redis-backed Windows)│
                       └───────────┬───────────┘
                                   │
                                   ▼ (Enrich & Write)
                       ┌───────────────────────┐       ┌───────────────────────┐
-                      │      Redis Cache      │       │      Neo4j Graph      │
+                      │      Redis Cache      │       │      Redis + Postgres │
                       │   (Hot Feature Store) │       │   (Entity Resolution) │
                       └───────────┬───────────┘       └───────────┬───────────┘
                                   │                               │
@@ -73,10 +73,17 @@ Detexa utilizes a modern **event-driven, lambda-inspired microservices architect
   - `metrics.stream`: Aggregated throughput, latency, and fraud metrics.
 - **Why it exists:** Provides guaranteed durability, high-throughput buffering, and replayability under heavy traffic spikes without overloading downstream databases.
 
-### 2.3 Apache Flink (Stream Processing Engine)
-- **Technology:** Apache Flink (JobManager & TaskManager).
-- **Purpose:** Stateful event-time streaming analytics and sliding window calculations.
-- **Why it exists:** Calculates rolling velocity and amount sums (e.g. 1m burst, 5m totals) across unbounded transaction streams with exactly-once processing semantics.
+### 2.3 Streaming Engine (Kafka + Python Streaming Workers + Persistent Redis Windows)
+- **Technology:** Native Python Streaming Worker (`streaming-worker`, `backend/stream_worker/job.py`), Kafka Consumer Groups (`detexa-stream-worker-group`), and Redis Sorted Sets / Hashes.
+- **Architecture Selected:** Replaced the idle JVM-based Flink cluster (JobManager + TaskManager) with lightweight, horizontal-scaling Python streaming workers.
+- **End-to-End Pipeline:**
+  1. **Kafka Ingestion:** Consumes raw payloads from `detexa.transactions.raw` with consumer-group offset commits.
+  2. **Sliding Window Enrichment:** `FeatureEnrichmentOperator` computes real-time multi-scale rolling windows (1m, 5m, 1h, 24h) and strictly prior amount deviations via atomic Redis sorted sets (`ZSET`) and hashes (`HSET`).
+  3. **ML Scoring:** `FraudScoringOperator` scores transactions in <1.0ms via native C++ XGBoost booster and TreeSHAP margin-space explanations.
+  4. **Policy Decisioning:** `DecisionOperator` applies deterministic risk rules and emits decisions (`ALLOW`, `CHALLENGE`, `REVIEW`, `BLOCK`).
+  5. **PostgreSQL Persistence:** `PostgreSQLSinkOperator` persists complete Indian banking attributes idempotently using `ON CONFLICT (transaction_ref) DO NOTHING`.
+  6. **Kafka Egress:** `KafkaSinkOperator` emits evaluated transactions to `detexa.transactions.scored` and high-risk alerts to `detexa.alerts.high_risk`.
+- **Horizontal Scalability:** Workers are completely stateless, holding windowed state in Redis. They scale horizontally across Kafka partitions with `docker compose up --scale streaming-worker=N`.
 
 ### 2.4 Redis (Hot Real-Time Feature Store)
 - **Technology:** Redis in-memory key-value database.
@@ -91,7 +98,7 @@ Detexa utilizes a modern **event-driven, lambda-inspired microservices architect
 ### 2.5 Entity Resolution & Link Analysis (Redis Sets & PostgreSQL)
 - **Technology:** Redis In-Memory Sets (`device:{fp}:users`, `ip:{address}:users`) and PostgreSQL Relational Linkage (`devices`, `ip_addresses`, `transactions`).
 - **Purpose:** Sub-millisecond entity resolution, multi-account device sharing, and collusion ring detection without heavy graph database overhead.
-- **Architectural Audit Finding:** As documented in [`docs/NEO4J_AUDIT.md`](file:///c:/Users/13ver/Desktop/New%20folder/project/Detexa/docs/NEO4J_AUDIT.md), Neo4j Community Edition introduced 1.2 GB RAM overhead and 5–20 ms Bolt query latency while performing degree-counting queries that are identical to Redis Set cardinalities (`SCARD`) and PostgreSQL indexed queries.
+- **Architectural Audit Finding:** As documented in [`docs/NEO4J_AUDIT.md`](../docs/NEO4J_AUDIT.md), Neo4j Community Edition introduced 1.2 GB RAM overhead and 5–20 ms Bolt query latency while performing degree-counting queries that are identical to Redis Set cardinalities (`SCARD`) and PostgreSQL indexed queries.
 - **Streamlined Entity Resolution:**
   - **Device Sharing:** Redis `SADD device:{device_fp}:users {user_id}` allows $O(1)$ $<0.2\text{ ms}$ evaluation of shared hardware collusion rings.
   - **Relational Integrity:** PostgreSQL indexed foreign keys join `transactions` $\rightarrow$ `devices` $\rightarrow$ `users` for deep historical audits without dual-write consistency failure modes.
@@ -136,7 +143,7 @@ Every transaction is transformed into a standardized 61-feature vector across 5 
 │                         │ failed_auth_count_5m, failed_auth_count_1h;  │
 │                         │ distinct_merchants_24h, distinct_devices_24h │
 ├─────────────────────────┼──────────────────────────────────────────────┤
-│ 5. Neo4j Graph Risk     │ shared_device_user_count, shared_ip_count,   │
+│ 5. Entity Graph Risk     │ shared_device_user_count, shared_ip_count,   │
 │    (16 features)        │ fraud_ring_size, graph_risk_score,           │
 │                         │ direct_fraud_connection, page_rank_score,    │
 │                         │ betweenness_centrality, degree_centrality    │
