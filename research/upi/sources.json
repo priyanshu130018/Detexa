@@ -1,0 +1,87 @@
+{
+  "benchmark": {
+    "source": "https://www.kaggle.com/datasets/rohit8527kmr7518/digital-payment-fraud-detection-benchmark",
+    "files": [
+      {
+        "file": "transactions_test.csv",
+        "sha256": "9a2eed9544294c64a49070066a62c240c1eed535b5f2762b1d025f104c6ec5a8",
+        "bytes": 15121284
+      },
+      {
+        "file": "transactions_train.csv",
+        "sha256": "8b0c26195833f4fc9ac5eaed7b989dd5b605e8614f8e7de53ec8f1daaad82c61",
+        "bytes": 45434096
+      }
+    ]
+  },
+  "inr_2024": {
+    "source": "https://www.kaggle.com/datasets/skullagos5246/upi-transactions-2024-dataset",
+    "files": [
+      {
+        "file": "upi_transactions_2024.csv",
+        "sha256": "8e46a45fd12c3e9e75a7cf1ac73604bdd9b2bd72859e3374d0153256ac4c89b6",
+        "bytes": 29811789
+      }
+    ]
+  },
+  "mendeley": {
+    "source": "https://data.mendeley.com/datasets/wsc4tkgk26/1",
+    "files": [
+      {
+        "file": "account_device_map.csv",
+        "sha256": "5dee3490d00125ca95e4fc5acaed542f6bb42f6c99f2f0a025d928de3857d698",
+        "bytes": 753972
+      },
+      {
+        "file": "account_ip_map.csv",
+        "sha256": "79d41d5610e89be89391ec88af32a13a995cd389cdb0b730e93f17158cd160f6",
+        "bytes": 903516
+      },
+      {
+        "file": "accounts.csv",
+        "sha256": "0302fba2cbbad498f12dde7a2f4ae486d541e16316f491b0af7e35209c94eae1",
+        "bytes": 779079
+      },
+      {
+        "file": "customers.csv",
+        "sha256": "b24237d64b95d972a4a02b79fb690df4a283ee53e025c29c0b2349d4da84fbca",
+        "bytes": 586284
+      },
+      {
+        "file": "devices.csv",
+        "sha256": "1b8837f80c8c0ffb99329303d1f71829ed11c17b9431edfe4b97fb6525b8194e",
+        "bytes": 470150
+      },
+      {
+        "file": "generation_report.json",
+        "sha256": "e31bbacbb907e9d8dfe147b11ea5e747a2e098e401bf40a5b5f48160ade8bce7",
+        "bytes": 625
+      },
+      {
+        "file": "ip_addresses.csv",
+        "sha256": "3a36019b17762728d9f42af1d92d2d911567e5cd3c0619c0a86c3c76e13e38a8",
+        "bytes": 788508
+      },
+      {
+        "file": "merchants.csv",
+        "sha256": "3112fbf95d61045e3d589b439b862e8b06500bfb2fa6247fda81201a89aa6140",
+        "bytes": 75420
+      },
+      {
+        "file": "transactions.csv",
+        "sha256": "892776bb352821b93c4ad968fc760a51e093009675251ac6d6cabf54195f2d74",
+        "bytes": 11553886
+      }
+    ]
+  },
+  "behavior_reference": {
+    "source": "https://www.kaggle.com/datasets/omsshete/upi-fraud-detection-dataset",
+    "files": [
+      {
+        "file": "fraud_dataset.csv",
+        "sha256": "21e4c7276e31f231953c7bd10e94f8a38c906e7ab241d087d73e366912ff7344",
+        "bytes": 12931914
+      }
+    ]
+  }
+}
