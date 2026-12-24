@@ -1,0 +1,60 @@
+{
+  "phase": "Detexa Phase 4: Independent Banking Fraud Data Readiness",
+  "generated_utc": "2026-12-05T16:10:00Z",
+  "live_backend_modified": false,
+  "canonical_schema_modified": false,
+  "canonical_schema_file": "backend/app/features/schema.py",
+  "canonical_schema_version": "4.0.0",
+  "canonical_numerical_feature_count": 58,
+  "conceptual_footprint_with_3_context_fields": 61,
+  "primary_independent_candidate": {
+    "dataset_id": "ieee_cis_vesta",
+    "dataset_name": "IEEE-CIS Fraud Detection (Vesta Corporation)",
+    "source_url": "https://www.kaggle.com/competitions/ieee-cis-fraud-detection",
+    "data_origin": "Real (heavily anonymized e-commerce CNP payment transactions)",
+    "country_and_payment_system": "United States / Global e-commerce card-not-present (ProductCD: W, H, C, S, R)",
+    "total_labeled_rows": 590540,
+    "fraud_rows": 20663,
+    "legit_rows": 569877,
+    "fraud_prevalence": 0.03499000914417313,
+    "identity_table_rows": 144233,
+    "identity_coverage": 0.2442391709283029,
+    "timestamp_column": "TransactionDT",
+    "timestamp_granularity": "Relative seconds (~182 days / ~6 months)",
+    "supports_chronological_evaluation": true,
+    "classification": "Suitable for independent model evaluation",
+    "local_data_present": false,
+    "access_blocker": "Requires Kaggle account login and competition rules acceptance by the project owner (not downloaded automatically)."
+  },
+  "detexa_feature_mapping_summary": {
+    "canonical_58": {
+      "Directly available": 1,
+      "Derivable from available historical data": 3,
+      "Partially available": 28,
+      "Unavailable": 26
+    },
+    "footprint_61_including_3_context": {
+      "Directly available": 1,
+      "Derivable from available historical data": 3,
+      "Partially available": 30,
+      "Unavailable": 27
+    }
+  },
+  "paysim_v3_cross_dataset_assessment": {
+    "source_model": "paysim_xgboost_v3 (artifacts/paysim_v3/)",
+    "zero_shot_evaluation_valid": false,
+    "reason": "Semantic mismatch in transaction types (PaySim mobile-money vs IEEE-CIS ProductCD), absence of recipient bank/merchant account history (14/27 PaySim v3 features), and USD vs simulated mobile-money amount scale."
+  },
+  "acceptance_criteria": {
+    "ROC-AUC": ">= 0.85",
+    "PR-AUC": ">= 0.40",
+    "Precision": ">= 0.60",
+    "Recall": ">= 0.85",
+    "FNR": "<= 0.15",
+    "F1": ">= 0.65"
+  },
+  "local_datasets_status": {
+    "PS_20174392719_1491204439457_log.csv": "Synthetic PaySim mobile-money simulation (research baseline only)",
+    "indian_banking_transactions.csv": "Synthetic local CSV (550,000 rows, 4,873 frauds; existing XGBoost ROC-AUC=0.5266, PR-AUC=0.0138) — Unsuitable for independent validation"
+  }
+}
