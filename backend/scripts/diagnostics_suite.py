@@ -77,34 +77,21 @@ def run_diagnostics():
         report["redis"] = {"status": "FAIL", "error": str(e)}
         print(f"[3] Redis: FAILED -> {e}")
 
-    # 4. Neo4j Graph Database
-    neo_start = time.perf_counter()
+    # 4. Entity Link Graph (Redis Sets + PostgreSQL)
+    graph_start = time.perf_counter()
     try:
-        from app.core.neo4j import get_neo4j_driver
-        driver = get_neo4j_driver()
-        if driver:
-            with driver.session(database=settings.neo4j_database) as session:
-                rec = session.run("RETURN 1 AS ping;").single()
-                # Test isolated node creation & deletion
-                test_id = f"test_diag_{uuid.uuid4().hex[:6]}"
-                session.run("CREATE (n:TestDiag {id: $id, created: timestamp()})", id=test_id)
-                check = session.run("MATCH (n:TestDiag {id: $id}) RETURN n.id AS id", id=test_id).single()
-                session.run("MATCH (n:TestDiag {id: $id}) DELETE n", id=test_id)
-                neo_lat = (time.perf_counter() - neo_start) * 1000
-                report["neo4j"] = {
-                    "status": "PASS",
-                    "uri": settings.neo4j_uri,
-                    "database": settings.neo4j_database,
-                    "latency_ms": round(neo_lat, 2),
-                    "crud_verified": check and check["id"] == test_id,
-                }
-                print(f"[4] Neo4j Graph: Connected (latency={neo_lat:.2f}ms, CRUD=Verified) -> PASS")
-        else:
-            report["neo4j"] = {"status": "DEGRADED/FALLBACK", "note": "Driver returned None (neo4j_enabled=False)"}
-            print(f"[4] Neo4j Graph: Driver Disabled/Fallback (neo4j_enabled={settings.neo4j_enabled}) -> PASS (Graceful Degrade)")
+        from app.graph import get_graph_service
+        health = get_graph_service().health()
+        graph_lat = (time.perf_counter() - graph_start) * 1000
+        report["entity_graph"] = {
+            "status": "PASS" if health.get("connected") else "DEGRADED",
+            "latency_ms": round(graph_lat, 2),
+            "details": health,
+        }
+        print(f"[4] Entity Link Graph (Redis + Postgres): {report['entity_graph']['status']} (latency={graph_lat:.2f}ms)")
     except Exception as e:
-        report["neo4j"] = {"status": "FAIL", "error": str(e)}
-        print(f"[4] Neo4j Graph: FAILED -> {e}")
+        report["entity_graph"] = {"status": "FAIL", "error": str(e)}
+        print(f"[4] Entity Link Graph: FAILED -> {e}")
 
     # 5. Kafka Broker
     kafka_start = time.perf_counter()

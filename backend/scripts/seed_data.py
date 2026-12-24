@@ -83,25 +83,37 @@ def seed(db: Session, n_users: int = 12, n_txns: int = 500, n_behavior: int = 20
 
     # ── 1. Model Metadata ────────────────────────────────────────────────────
     print("Seeding ML Model Registry Metadata...")
+    from app.core.model_metrics import build_model_metadata_payload
+
+    model_payload = build_model_metadata_payload()
+    eval_data = model_payload.get("evaluation") or {}
+    if_eval = eval_data.get("isolation_forest_only") or {}
+
     banking_model_meta = ModelMetadata(
         id=uuid.uuid4(),
-        model_name="BankingFraudXGBoost",
-        version="2.0.0",
-        algorithm="XGBoost Classifier + Native TreeSHAP",
-        threshold=settings.fraud_threshold,
+        model_name=model_payload["model_name"],
+        version=model_payload["version"],
+        algorithm=model_payload["algorithm"],
+        threshold=float(model_payload["threshold"]),
         is_active=True,
-        metrics={"roc_auc": 0.528, "f1_score": 0.0824, "precision": 0.0789, "recall": 0.0862, "optimal_threshold": 0.65},
-        trained_at=now - timedelta(days=5),
+        metrics=model_payload["metrics"],
+        trained_at=now - timedelta(days=1),
     )
+    behavior_metrics = {
+        "roc_auc": if_eval.get("test_roc_auc"),
+        "pr_auc": if_eval.get("test_pr_auc"),
+        "fitted_on": if_eval.get("fitted_on"),
+        "calibrated_on": if_eval.get("calibrated_on"),
+    }
     behavior_model_meta = ModelMetadata(
         id=uuid.uuid4(),
         model_name="BehaviorAnomalyModel",
         version="1.0.0",
-        algorithm="Isolation Forest + Heuristic Anomaly Scoring",
+        algorithm="Isolation Forest (Legit-Only Calibrated Anomaly Scoring)",
         threshold=settings.fraud_threshold,
         is_active=True,
-        metrics={"contamination": 0.05, "n_estimators": 100},
-        trained_at=now - timedelta(days=90),
+        metrics={k: v for k, v in behavior_metrics.items() if v is not None},
+        trained_at=now - timedelta(days=1),
     )
     db.add(banking_model_meta)
     db.add(behavior_model_meta)
