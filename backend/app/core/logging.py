@@ -12,8 +12,9 @@ import logging
 
 from app.core.config import settings
 
-# Ensure log directory exists
-log_file = Path(settings.log_file_path)
+# Resolve relative paths from the checkout, independent of the launch directory.
+project_root = Path(__file__).resolve().parents[3]
+log_file = project_root / settings.log_file_path
 log_file.parent.mkdir(parents=True, exist_ok=True)
 
 
@@ -97,6 +98,10 @@ except ImportError:
         formatter = logging.Formatter("%(asctime)s | %(levelname)-8s | %(name)s:%(lineno)d - %(message)s")
         ch.setFormatter(formatter)
         logger.addHandler(ch)
+        file_handler = logging.FileHandler(log_file, encoding="utf-8")
+        file_handler.addFilter(JWTTokenRedactionFilter())
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
 
 apply_security_log_filters()
 

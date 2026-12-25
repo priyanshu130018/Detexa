@@ -7,7 +7,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir --upgrade pip
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+RUN sed '/^# Development only/,$d' requirements.txt > runtime.txt \
+    && pip install --no-cache-dir --prefix=/install -r runtime.txt
 
 # ── Stage 2: Production Runtime ───────────────────────────────────────────────
 FROM python:3.11-slim AS runtime

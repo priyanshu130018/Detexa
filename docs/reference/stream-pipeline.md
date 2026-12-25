@@ -76,7 +76,7 @@ five-driver explanations, pending deliveries and final consumer lag.
 ## Local results
 
 For the longer test with scheduled-arrival percentiles, see the
-[five-minute profiling report](stream-performance.md).
+[five-minute profiling report](../reports/stream-performance.md).
 
 One Docker host with 16 logical CPUs and about 8 GB assigned to Docker ran
 two stream workers, five SHAP workers, four Kafka partitions and one local

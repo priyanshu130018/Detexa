@@ -1,11 +1,21 @@
 # 🛡️ Detexa – Real-Time Banking Fraud Detection Platform
 
+## Documentation
+
+| Guide | Use it to |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | Follow a payment through Detexa and understand the fraud decision. |
+| [Development](docs/DEVELOPMENT.md) | Set up a local workspace and run tests. |
+| [Deployment](docs/DEPLOYMENT.md) | Start the Docker services and check their health. |
+| [API](docs/API.md) | Find request examples, authentication steps and response formats. |
+| [Security](docs/SECURITY.md) | Review access controls and protect transaction data. |
+
 ### Where to start
 
 - **Existing decisions** run in [backend/app](backend/app). Keep the IEEE-CIS inputs under `backend/data/raw` and the existing saved models for the current tests and application.
-- **India UPI V2 research** includes the [dataset generator and audit](research/upi/india_v2/README.md) and [28-model comparison](research/upi/india_v2/comparison.md). Install the offline dependencies with `python -m pip install -r research/upi/india_v2/requirements.txt` in a separate Python 3.11 environment. The shadow service still uses V1.
-- **UPI shadow scoring** lives in [backend/upi_shadow](backend/upi_shadow/README.md). It is off by default and runs in its own process.
-- **Local synthetic dataset** (excluded from Git) lives in `backend/data/synthetic/india_upi_v1`. Its `comparison/first_payment/combined_reports.joblib` is the shadow ensemble. [India V1 research](research/upi/india/README.md) contains generation and training code.
+- **India UPI V2 research** includes the [dataset generator and audit](research/upi/india_v2/INDIA_V2.md) and [28-model comparison](research/upi/india_v2/comparison.md). Install the offline dependencies with `python -m pip install -r research/upi/india_v2/requirements.txt` in a separate Python 3.11 environment. The shadow service still uses V1.
+- **UPI shadow scoring** lives in [backend/upi_shadow](backend/upi_shadow/SHADOW_SCORING.md). It is off by default and runs in its own process.
+- **Local synthetic dataset** (excluded from Git) lives in `backend/data/synthetic/india_upi_v1`. Its `comparison/first_payment/combined_reports.joblib` is the shadow ensemble. [India V1 research](research/upi/india/INDIA_V1.md) contains generation and training code.
 - **Historical experiments** live under `research/archive` and `research/upi`. Older downloadable data and redundant candidate outputs have been removed. To reproduce the old public benchmark, run `research/upi/download.py`, `audit.py` and `compare.py` in order. To rebuild the separate replication dataset, run `research/upi/india/replication.py`. To regenerate all V1 candidates start with `research/upi/india/train.py` and follow the [comparison instructions](research/upi/india/combined_comparison.md). Regenerate in a separate checkout to preserve the pinned model.
 
 Detexa is an enterprise-grade, real-time fraud detection and risk scoring platform. It combines Kafka event streaming, a **Kafka + Redis stream worker**, Redis Sets + PostgreSQL entity link analysis, explainable XGBoost + TreeSHAP fraud scoring, Isolation Forest behavioral anomaly detection, and a live React + TypeScript triage dashboard with `₹` INR localization.
@@ -91,9 +101,7 @@ Detexa/
 │   ├── Dockerfile                    # Multi-stage FastAPI backend container
 │   ├── Dockerfile.worker             # Multi-stage Kafka + Redis stream worker container (`python -m stream_worker.run_job`)
 │   ├── entrypoint.sh                 # Container startup with optional Alembic migration
-│   ├── requirements.txt              # Core production runtime dependencies
-│   ├── requirements-worker.txt       # Lightweight Kafka + Redis stream worker dependencies
-│   └── requirements-dev.txt          # Development and pytest dependencies
+│   └── requirements.txt              # Worker, API and development dependencies
 ├── frontend/
 │   ├── src/
 │   │   ├── components/               # Navbar, SHAPChart, ScoreGauge, badges, modals
@@ -108,8 +116,11 @@ Detexa/
 │   └── workflows/
 │       └── ci.yml                    # GitHub Actions CI/CD pipeline
 ├── docs/
-│   ├── DOCKER_AND_CI.md              # Docker & CI documentation
-│   └── NEO4J_AUDIT.md                # Architectural record of Neo4j -> Redis Sets + Postgres migration
+│   ├── ARCHITECTURE.md
+│   ├── DEVELOPMENT.md
+│   ├── DEPLOYMENT.md
+│   ├── API.md
+│   └── SECURITY.md
 ├── docker-compose.yml                # Docker Compose stack
 ├── .env.example                      # Environment configuration template
 ├── .gitignore                        # Git exclusion rules
@@ -134,12 +145,20 @@ Detexa/
 
 ## 🔧 Environment Configuration
 
-Copy the example environment configuration to create your local `.env`:
+For a new setup, copy only the templates you need. Skip any file you already have.
 
 ```bash
+# Docker Compose from the project root
 cp .env.example .env
-cp .env.example backend/.env
+
+# Backend started directly from the backend folder (run this copy from the project root)
+cp backend/.env.example backend/.env
 ```
+
+Docker Compose passes selected settings from the root `.env` to its services.
+The backend reads `backend/.env` when started from `backend`. For a local backend
+using the Docker services, use `127.0.0.1:29092` for Kafka and `127.0.0.1:6379`
+for Redis unless you changed the published ports.
 
 ### Key Environment Variables
 
@@ -195,7 +214,7 @@ The repository includes a GitHub Actions CI/CD pipeline (`.github/workflows/ci.y
 Run unit and API tests locally:
 ```bash
 cd backend
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements.txt
 python -m pytest tests/unit tests/api -q
 ```
 
@@ -203,34 +222,10 @@ python -m pytest tests/unit tests/api -q
 
 ## 🔌 API Reference Overview
 
-All versioned endpoints below are mounted under `/api/v1` unless noted otherwise:
+[API guide](docs/API.md) · [Postman requests and responses](postman/Detexa.postman_collection.json) · [Local Postman environment](postman/Detexa.postman_environment.json)
 
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login` | Authenticate user and receive JWT Bearer token | No |
-| `POST` | `/api/v1/auth/register` | Register new user account | No |
-| `GET` | `/api/v1/auth/me` | Fetch authenticated user profile | Yes |
-| `POST` | `/api/v1/predict/transaction` | Single transaction fraud classification with TreeSHAP explainability | Yes |
-| `POST` | `/api/v1/predict/transaction/batch` | Batch CSV/JSON transaction scoring | Yes |
-| `POST` | `/api/v1/predict/behavior` | Behavioral session anomaly scoring (Isolation Forest) | Yes |
-| `POST` | `/api/v1/predict/realtime` | Low-latency real-time fraud scoring without DB write | Yes |
-| `POST` | `/api/v1/streaming/transactions` | Asynchronous transaction ingestion into Kafka topic `detexa.transactions.raw` | Yes |
-| `POST` | `/api/v1/streaming/transactions/process-sync` | Synchronous end-to-end execution through stream processor & PostgreSQL sink | Yes |
-| `GET` | `/api/v1/streaming/metrics` | Kafka configuration & in-memory queue diagnostics | Yes |
-| `GET` | `/api/v1/transactions` | Paginated transactions with eager-loaded predictions & SHAP values | Yes |
-| `GET` | `/api/v1/transactions/{transaction_id}` | Detailed 360° transaction inspector with SHAP & linked entities | Yes |
-| `GET` | `/api/v1/alerts` | List and filter fraud alerts | Yes |
-| `PUT` | `/api/v1/alerts/{alert_id}/status` | Update alert triage status (`open`, `reviewed`, `resolved`, `false_positive`) | Yes |
-| `GET` | `/api/v1/alerts/stats` | Retrieve aggregate fraud alert statistics | Yes |
-| `GET` | `/api/v1/graph/features/{user_id}` | Entity link risk features (Redis Sets + PostgreSQL) | Yes |
-| `GET` | `/api/v1/graph/fraud-rings` | Shared device/IP fraud ring clusters | Yes |
-| `GET` | `/api/v1/graph/subgraph/{entity_type}/{entity_id}` | Persisted PostgreSQL multi-hop entity subgraph | Yes |
-| `GET` | `/api/v1/features/schema/metadata` | Canonical runtime feature schema metadata | No |
-| `GET` | `/api/v1/system/models` | Active registered models backed by `evaluation_results.json` | Yes |
-| `GET` | `/api/v1/system/evaluation` | Full held-out test metrics, split ranges & blend comparison | Yes |
-| `WS` | `/api/v1/ws/events` | WebSocket stream delivering real-time transactions, alerts, and decisions | Optional JWT |
-| `GET` | `/api/v1/events/stream` | Server-Sent Events (SSE) stream for real-time events | No |
-| `GET` | `/health` | Root liveness probe (`GET /health/ready` for readiness) | No |
+Check `GET /health/ready` first. Sign in through `POST /api/v1/auth/login` and use the returned bearer token for `POST /api/v1/predict/transaction`. Open the saved examples in Postman to inspect the expected responses.
+
 
 ---
 
@@ -246,6 +241,6 @@ offline experiments stay local. Some reports refer to these local paths.
 Archived PaySim scripts retain their original import paths. Run independent
 data checks from the repository root with backend on PYTHONPATH, the
 development dependencies and matplotlib. Full checks require the local
-IEEE-CIS files and fitted artifacts. See [streaming](docs/stream-pipeline.md)
-for the deployed worker and [measurements](docs/stream-performance.md) for
+IEEE-CIS files and fitted artifacts. See [streaming](docs/reference/stream-pipeline.md)
+for the deployed worker and [measurements](docs/reports/stream-performance.md) for
 the limits of the synthetic load tests.

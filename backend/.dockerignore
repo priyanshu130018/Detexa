@@ -5,7 +5,6 @@
 !alembic.ini
 !entrypoint.sh
 !requirements.txt
-!requirements-worker.txt
 **/.env*
 **/*.env
 **/secrets

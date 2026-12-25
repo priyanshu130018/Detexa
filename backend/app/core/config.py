@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     )
     debug: bool = Field(default=False, description="Enable debug mode and verbose tracebacks")
     log_level: str = Field(default="INFO", description="Logging level (DEBUG, INFO, WARNING, ERROR)")
-    log_file_path: str = Field(default="logs/detexa.log", description="Path for disk file logger")
+    log_file_path: str = Field(default="logs/detexa.log", description="Absolute log path or path relative to the project root")
     log_rotation: str = Field(default="10 MB", description="File rotation size")
     log_retention: str = Field(default="30 days", description="Log file retention period")
 

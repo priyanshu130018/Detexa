@@ -64,14 +64,29 @@ services:
     restart: unless-stopped
 
   # ── 3. Database Schema Migration (Dedicated One-Shot Service) ──────────────
+  logs-init:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-ec", "chgrp 10001 /app/logs && chmod g+w /app/logs"]
+    volumes:
+      - ./logs:/app/logs
+    restart: "no"
+
   db-migrate:
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
     depends_on:
+      logs-init:
+        condition: service_completed_successfully
       postgres-local:
         condition: service_healthy
     command: ["alembic", "upgrade", "head"]
+    volumes:
+      - ./logs:/app/logs
     environment:
+      LOG_FILE_PATH: /app/logs/migrations.log
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       SKIP_MIGRATIONS: "true"
     networks:
@@ -82,7 +97,10 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
     entrypoint: ["python", "-m", "app.ml.inference.shap_worker"]
+    volumes:
+      - ./logs:/app/logs
     environment:
+      LOG_FILE_PATH: /app/logs/shap-worker.log
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       SECRET_KEY: ${SECRET_KEY:-detexa_secure_secret_key_placeholder_min_32_chars}
       OMP_NUM_THREADS: "1"
@@ -107,7 +125,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    volumes:
+      - ./logs:/app/logs
     environment:
+      LOG_FILE_PATH: /app/logs/backend.log
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"
@@ -137,7 +158,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.worker
+    volumes:
+      - ./logs:/app/logs
     environment:
+      LOG_FILE_PATH: /app/logs/streaming-worker.log
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       DATABASE_URL: ${DATABASE_URL:-postgresql://detexa_user:${DETEXA_POSTGRES_PASSWORD:-detexa_pass}@postgres-local:5432/detexa_db}

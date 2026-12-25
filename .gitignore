@@ -73,6 +73,7 @@ frontend/.vite/
 
 # Cloud / Temporary artifacts
 .neon
+/Detexa-backup/
 tmp/
 checkpoints/
 

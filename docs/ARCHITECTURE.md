@@ -1,6 +1,8 @@
 # Detexa System Architecture
 
-This document provides a comprehensive technical breakdown of the Detexa architecture, detailing how distributed streaming, machine learning, in-memory caching, graph analytics, and real-time frontend visualization integrate to deliver sub-millisecond banking fraud prevention.
+Detexa scores incoming payments, applies fraud rules and records the decision. The dashboard shows the result and lets analysts investigate alerts.
+
+See the [streaming worker](reference/stream-pipeline.md), [batch processing](reference/realtime-batches.md), [fraud explanations](reference/async-shap.md) and [model retraining](reference/feedback-retraining.md) for implementation details.
 
 ---
 
@@ -98,7 +100,7 @@ Detexa utilizes a modern **event-driven, lambda-inspired microservices architect
 ### 2.5 Entity Resolution & Link Analysis (Redis Sets & PostgreSQL)
 - **Technology:** Redis In-Memory Sets (`device:{fp}:users`, `ip:{address}:users`) and PostgreSQL Relational Linkage (`devices`, `ip_addresses`, `transactions`).
 - **Purpose:** Sub-millisecond entity resolution, multi-account device sharing, and collusion ring detection without heavy graph database overhead.
-- **Architectural Audit Finding:** As documented in [`docs/NEO4J_AUDIT.md`](../docs/NEO4J_AUDIT.md), Neo4j Community Edition introduced 1.2 GB RAM overhead and 5–20 ms Bolt query latency while performing degree-counting queries that are identical to Redis Set cardinalities (`SCARD`) and PostgreSQL indexed queries.
+- **Shared devices and IP addresses:** Redis counts the users associated with each device or IP address. PostgreSQL stores the links for investigation.
 - **Streamlined Entity Resolution:**
   - **Device Sharing:** Redis `SADD device:{device_fp}:users {user_id}` allows $O(1)$ $<0.2\text{ ms}$ evaluation of shared hardware collusion rings.
   - **Relational Integrity:** PostgreSQL indexed foreign keys join `transactions` $\rightarrow$ `devices` $\rightarrow$ `users` for deep historical audits without dual-write consistency failure modes.
