@@ -15,28 +15,9 @@ Imagine a customer makes five payments in a minute from a device that several ot
 
 After Detexa saves a payment decision in Neon PostgreSQL, it updates the dashboard and calculates the reasons behind the score in parallel.
 
-```mermaid
-flowchart TD
-    API["FastAPI checks the payment"] --> Queue["Kafka queues the event"]
-    Queue --> Worker["Worker checks Redis history"]
-    Worker --> Model["XGBoost scores fraud risk"]
-    Model --> Rules{"Risk decision"}
+![Payment flow through FastAPI, Kafka, Redis and XGBoost. Detexa allows, reviews or blocks the payment, saves the decision in Neon, then updates the dashboard and explains the score.](docs/images/payment-flow.png)
 
-    Rules --> Allow["Allow payment"]
-    Rules --> Review["Send for review"]
-    Rules --> Block["Block payment"]
-
-    Allow --> DB[("Save decision in Neon")]
-    Review --> DB
-    Block --> DB
-
-    DB --> Publish["Kafka sends results and alerts"]
-    Publish --> Live["Redis notifies the API"]
-    Live --> Display["React shows the decision"]
-
-    DB --> Explain["SHAP explains the score"]
-    Explain --> Details["Analyst sees risk factors"]
-```
+[View the full-size chart](docs/images/payment-flow.png) · [Edit the Mermaid source](docs/images/payment-flow.mmd)
 
 The [prediction API](docs/API.md) also supports `CHALLENGE`, which asks the customer to verify their identity. [Read about payment processing and retries](docs/reference/stream-pipeline.md).
 

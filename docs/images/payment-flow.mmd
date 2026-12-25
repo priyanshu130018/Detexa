@@ -1,0 +1,44 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontFamily: Arial, sans-serif
+    fontSize: 16px
+    primaryColor: "#eff6ff"
+    primaryTextColor: "#102a43"
+    primaryBorderColor: "#5279ac"
+    lineColor: "#526781"
+  flowchart:
+    rankSpacing: 35
+    nodeSpacing: 44
+    curve: monotoneY
+    useMaxWidth: false
+---
+flowchart TD
+    API["FastAPI checks the payment"] --> Queue["Kafka queues the event"]
+    Queue --> Worker["Worker checks Redis history"]
+    Worker --> Model["XGBoost scores fraud risk"]
+    Model --> Rules{"Risk decision"}
+
+    Rules --> Allow["Allow payment"]
+    Rules --> Review["Send for review"]
+    Rules --> Block["Block payment"]
+
+    Allow --> DB[("Save decision in Neon")]
+    Review --> DB
+    Block --> DB
+
+    DB --> Publish["Kafka sends results and alerts"]
+    Publish --> Live["Redis notifies the API"]
+    Live --> Display["React shows the decision"]
+
+    DB --> Explain["SHAP explains the score"]
+    Explain --> Details["Analyst sees risk factors"]
+    classDef allowStyle fill:#dcfce7,stroke:#168354,color:#11522f
+    classDef reviewStyle fill:#fef3c7,stroke:#b7791f,color:#783e11
+    classDef blockStyle fill:#ffe4e6,stroke:#be3855,color:#881337
+    classDef decisionStyle fill:#233a58,stroke:#233a58,color:#ffffff
+    class Allow allowStyle
+    class Review reviewStyle
+    class Block blockStyle
+    class Rules decisionStyle
