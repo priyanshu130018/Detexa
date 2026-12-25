@@ -13,15 +13,32 @@ Imagine a customer makes five payments in a minute from a device that several ot
 
 ## End-to-End Data Flow
 
-| Step | What happens to a payment |
-| --- | --- |
-| 1. Receive | The FastAPI backend checks the payment details and sends the event to Kafka. |
-| 2. Check recent activity | The streaming worker reads the event. Redis helps it count recent payments and check for shared devices or IP addresses. |
-| 3. Assess risk | The XGBoost model estimates fraud risk. Detexa combines the score with its rules to decide how to handle the payment. |
-| 4. Save the result | Detexa stores the payment, score and decision in Neon PostgreSQL. A background worker calculates which details influenced the score. |
-| 5. Update the dashboard | Redis sends updates to the API, which delivers them to the React dashboard over a WebSocket or an event stream. |
+After Detexa saves a payment decision in Neon PostgreSQL, it updates the dashboard and calculates the reasons behind the score in parallel.
 
-Detexa can **allow** a payment, **challenge** the customer to verify their identity, **send it for review**, or **block** it. [See how the streaming worker processes and retries payments](docs/reference/stream-pipeline.md).
+```mermaid
+flowchart TD
+    API["FastAPI checks the payment"] --> Queue["Kafka queues the event"]
+    Queue --> Worker["Worker checks Redis history"]
+    Worker --> Model["XGBoost scores fraud risk"]
+    Model --> Rules{"Risk decision"}
+
+    Rules --> Allow["Allow payment"]
+    Rules --> Review["Send for review"]
+    Rules --> Block["Block payment"]
+
+    Allow --> DB[("Save decision in Neon")]
+    Review --> DB
+    Block --> DB
+
+    DB --> Publish["Kafka sends results and alerts"]
+    Publish --> Live["Redis notifies the API"]
+    Live --> Display["React shows the decision"]
+
+    DB --> Explain["SHAP explains the score"]
+    Explain --> Details["Analyst sees risk factors"]
+```
+
+The [prediction API](docs/API.md) also supports `CHALLENGE`, which asks the customer to verify their identity. [Read about payment processing and retries](docs/reference/stream-pipeline.md).
 
 ## Run Detexa
 
