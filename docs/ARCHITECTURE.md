@@ -75,17 +75,20 @@ Detexa utilizes a modern **event-driven, lambda-inspired microservices architect
   - `metrics.stream`: Aggregated throughput, latency, and fraud metrics.
 - **Why it exists:** Provides guaranteed durability, high-throughput buffering, and replayability under heavy traffic spikes without overloading downstream databases.
 
-### 2.3 Streaming Engine (Kafka + Python Streaming Workers + Persistent Redis Windows)
-- **Technology:** Native Python Streaming Worker (`streaming-worker`, `backend/stream_worker/job.py`), Kafka Consumer Groups (`detexa-stream-worker-group`), and Redis Sorted Sets / Hashes.
-- **Architecture Selected:** Replaced the idle JVM-based Flink cluster (JobManager + TaskManager) with lightweight, horizontal-scaling Python streaming workers.
-- **End-to-End Pipeline:**
-  1. **Kafka Ingestion:** Consumes raw payloads from `detexa.transactions.raw` with consumer-group offset commits.
-  2. **Sliding Window Enrichment:** `FeatureEnrichmentOperator` computes real-time multi-scale rolling windows (1m, 5m, 1h, 24h) and strictly prior amount deviations via atomic Redis sorted sets (`ZSET`) and hashes (`HSET`).
-  3. **ML Scoring:** `FraudScoringOperator` scores transactions in <1.0ms via native C++ XGBoost booster and TreeSHAP margin-space explanations.
-  4. **Policy Decisioning:** `DecisionOperator` applies deterministic risk rules and emits decisions (`ALLOW`, `CHALLENGE`, `REVIEW`, `BLOCK`).
-  5. **PostgreSQL Persistence:** `PostgreSQLSinkOperator` persists complete Indian banking attributes idempotently using `ON CONFLICT (transaction_ref) DO NOTHING`.
-  6. **Kafka Egress:** `KafkaSinkOperator` emits evaluated transactions to `detexa.transactions.scored` and high-risk alerts to `detexa.alerts.high_risk`.
-- **Horizontal Scalability:** Workers are completely stateless, holding windowed state in Redis. They scale horizontally across Kafka partitions with `docker compose up --scale streaming-worker=N`.
+### 2.3 Payment processing with Kafka, Python and Redis
+
+The [Python worker](../backend/stream_worker/job.py) runs as `streaming-worker`.
+Kafka assigns each partition to one worker in the consumer group so that
+payments within a partition are processed in order.
+
+1. **Read payments.** The worker validates each Kafka event and checks the transaction reference for duplicates.
+2. **Check recent activity.** Redis holds rolling payment counts and amounts. The worker uses the customer's prior activity to calculate risk features.
+3. **Score and decide.** XGBoost estimates fraud risk. The decision engine applies its rules and returns `ALLOW`, `REVIEW` or `BLOCK`.
+4. **Save the decision.** Neon PostgreSQL stores the transaction, prediction, any alerts and pending messages together. A background worker calculates SHAP explanations.
+5. **Publish updates.** The worker publishes results and alerts to Kafka, then notifies the live dashboard through Redis. It commits Kafka offsets after processing.
+
+Use `docker compose up -d --scale streaming-worker=2` to run two workers.
+See the [worker guide](reference/stream-pipeline.md) for partition assignment and recovery.
 
 ### 2.4 Redis (Hot Real-Time Feature Store)
 - **Technology:** Redis in-memory key-value database.

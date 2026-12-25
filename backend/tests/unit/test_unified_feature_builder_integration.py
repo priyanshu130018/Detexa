@@ -162,8 +162,8 @@ class TestUnifiedFeatureBuilderIntegration:
         self, inference_service, sample_redis_hot_vector, sample_graph_risk_features
     ):
         """
-        Proves that process-sync inference and streaming Flink inference
-        generate mathematically identical model predictions when fed equivalent state.
+        The synchronous API and the stream worker should produce identical predictions
+        for equivalent inputs and feature history.
         """
         amt = 35000.0
         bal = 110000.0

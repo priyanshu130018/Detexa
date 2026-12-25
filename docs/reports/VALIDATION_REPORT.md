@@ -15,7 +15,7 @@
 | **Database & Schema Integrity** | **Clean & Relational Relational Locking** | **PASS** | 11 tables verified in Neon PostgreSQL; 0 unlinked foreign keys. |
 | **ML & TreeSHAP Accuracy** | **Mathematically Verified Additivity** | **PASS** | $1.67 \times 10^{-6}$ max residual ($<10^{-5}$ tolerance); ROC-AUC 0.6687 on held-out split. |
 | **Real-time Pipeline (Sync)** | **Sub-50ms Model/Rule Processing** | **PASS** | FastAPI + Redis + XGBoost + TreeSHAP + Decision Engine verified. |
-| **Streaming Pipeline (Async)** | **Operational with Idempotency** | **PASS** | Kafka broker (Topic `detexa.transactions.raw`) & Flink JobManager (4 slots) verified. |
+| **Streaming Pipeline (Async)** | **Operational with Idempotency** | **PASS** | Kafka acknowledged a test event on `detexa.transactions.raw`. |
 | **Groq LLM Explanation** | **Safe Fallback Active** | **PASS** | Graceful deterministic fallback when API key is unconfigured; scores immutable. |
 | **Frontend Production Build** | **Zero TypeScript / Rollup Errors** | **PASS** | Vite production bundle compiled in 13.36s; INR/IST formatters active. |
 
@@ -32,7 +32,6 @@ Every dependency was inspected and exercised directly:
 | **Redis Cache** | Read/Write/TTL & Pipelining (50 ops) | **PASS** | 50 pipelined keys written & read back with 10s TTL | 1.84ms (local) | 100% read hit rate |
 | **Neo4j Graph DB** | Bolt Session, Cypher CRUD & Rollback | **PASS** | Node created, matched, and cleaned up via Cypher | 602ms | Topological features active |
 | **Apache Kafka** | Admin List & Transaction Pub/Sub | **PASS** | Ack received for `detexa.transactions.raw` (Partition 0) | 189.54ms | At-least-once delivery |
-| **Apache Flink** | JobManager Overview Probe | **PASS** | Flink v1.18.1 active with 4 task slots available | 12.4ms | Ready for streaming topologies |
 | **XGBoost Classifier** | In-Memory Model Serialization & Predict | **PASS** | Model version `2.0.0` with 85 transformed features | 16.91ms (single) | Native C++ inference |
 | **Native TreeSHAP** | 1,000 Sample Matrix Contribution Run | **PASS** | Generated 10 risk drivers with exact log-odds sum | 4.88ms (p50) | $9.82 \times 10^{-8}$ mean residual |
 | **Groq LLM Layer** | Remote Endpoint & Fallback Check | **PASS (Fallback)**| Deterministic rule explanation layer invoked safely | <0.1ms | Fallback guarantees zero downtime |

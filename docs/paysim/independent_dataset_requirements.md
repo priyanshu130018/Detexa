@@ -84,7 +84,7 @@ Before any Detexa fraud model derived from PaySim research or trained on Detexa'
   - `ip_prefix_hash` / `asn` / `is_vpn_or_proxy` / `is_tor` / coarse city-state geo-velocity (`impossible_travel_flag` computed strictly from prior authenticated session).
 
 ### 2.8 Historical Behavioural Context & Point-in-Time Alignment
-- **Zero-Leakage Point-in-Time Rule:** Every historical aggregate (`cust_txn_count_prior`, `velocity_15m`, `graph_shared_device_users`) must be materialized **as-of `tx_initiated_at`** (`event_time < current_tx_time`), matching Detexa's Redis/Flink streaming semantics.
+- **Zero-Leakage Point-in-Time Rule:** Every historical aggregate (`cust_txn_count_prior`, `velocity_15m`, `graph_shared_device_users`) must be materialized **as-of `tx_initiated_at`** (`event_time < current_tx_time`), so the worker uses only earlier payments stored in Redis.
 - **Continuous Horizon:** Minimum **6–12 months** of continuous daily traffic so seasonal Indian events (salary days 1st–7th, Diwali/festive spikes, GST/tax deadlines) are separated from genuine fraud anomalies.
 
 ---

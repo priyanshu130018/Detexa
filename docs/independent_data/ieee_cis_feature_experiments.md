@@ -37,7 +37,7 @@ Using XGBoost native C++ TreeSHAP (`pred_contribs=True`) on the selected `xgb_tu
 | `Tier1_Transaction_Card_Addr` (`TransactionAmt`, `card*`, `addr*`, `dist1`) | **18.66%** | Implementable / mapped via card/account/address context |
 | `Vesta_C_Count` (`C1`–`C14`) | **18.19%** | Conceptually reproducible via Redis entity/card/device counters |
 | `Vesta_D_Timedelta` (`D1`–`D15`) | **11.10%** | Conceptually reproducible via `time_since_first/last` entity state |
-| `Detexa_Causal_Mapped` (`log_amt`, `amt_cents`, `hour_*`, `cust_*`, `graph_shared_device_users`) | **11.07%** | Directly implementable in Detexa Flink/Redis pipeline |
+| `Detexa_Causal_Mapped` (`log_amt`, `amt_cents`, `hour_*`, `cust_*`, `graph_shared_device_users`) | **11.07%** | Directly implementable in Detexa's Redis feature store |
 | `Vesta_M_Match` (`M1`–`M9`) | **5.79%** | Partially reproducible (address/card/name match flags) |
 | `Identity_id` (`id_01`–`id_38`) | **4.33%** | Undisclosed semantics, `75.6%` missing outside e-commerce |
 | `Email_Domain` (`P_emaildomain`, `R_emaildomain`) | **2.84%** | Implementable for e-commerce / checkout flows |

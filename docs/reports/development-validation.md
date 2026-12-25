@@ -7,7 +7,7 @@ These results describe an earlier setup. See the [development guide](../DEVELOPM
 - **CPU:** Intel Core Processor (16 logical cores)
 - **RAM:** 15.65 GB System Memory
 - **Python Version:** Python 3.11.x (Docker backend) / Python 3.10.9 (Host CLI)
-- **Docker Stack:** Redis 7-Alpine, Neo4j 5.18.0, Apache Kafka 3.7.0 (KRaft), Apache Flink 1.18.1 (JobManager & TaskManager)
+- **Docker Stack:** Redis 7-Alpine, Neo4j 5.18.0, Apache Kafka 3.7.0 (KRaft)
 
 ---
 
@@ -56,9 +56,8 @@ These results describe an earlier setup. See the [development guide](../DEVELOPM
 
 #### 6. End-to-End Streaming Pipeline Benchmark
 - **Command:** `python backend/scripts/benchmark_streaming_pipeline.py`
-- **Pipeline:** API (`POST /api/v1/streaming/transactions`) → Kafka `detexa.transactions.raw` → Flink Worker → Redis/Neo4j → XGBoost → SHAP → Decision Engine → PostgreSQL → WebSocket.
+- **Pipeline:** API (`POST /api/v1/streaming/transactions`) → Kafka `detexa.transactions.raw` → stream worker → Redis/Neo4j → XGBoost → SHAP → Decision Engine → PostgreSQL → WebSocket.
 - **Scale:** **10,000 transactions** across 4 progressive concurrency tiers (C=10, 25, 50, 100).
-- **Flink Cluster:** Apache Flink 1.18.1 online at `localhost:8081` (1 TaskManager, 4 task slots).
 - **Measured Results:**
   - **Total Sent:** 10,000 | **Unique References:** 10,000 | **Duplicate Decisions:** 0.
   - **Delivery Success Rate:** **99.99%** (9,999 / 10,000 processed).

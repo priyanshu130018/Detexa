@@ -1,12 +1,5 @@
 {
   "timestamp": "2026-10-07T19:27:49.167484+00:00",
-  "flink_cluster": {
-    "status": "ONLINE",
-    "taskmanagers": 1,
-    "slots_total": 4,
-    "slots_available": 4,
-    "flink_version": "1.18.1"
-  },
   "total_transactions_sent": 10000,
   "total_successes": 9999,
   "total_errors": 1,

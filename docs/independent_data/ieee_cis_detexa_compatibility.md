@@ -26,7 +26,7 @@
 > [!CAUTION]
 > **DO NOT DEPLOY `ieee_cis_xgb_v1.0.0` TO LIVE DETEXA PRODUCTION.**
 > 1. **Domain Mismatch:** IEEE-CIS captures US/global e-commerce card-not-present (CNP) checkout (`USD`, `ProductCD` `W/H/C/S/R`), **not** Indian retail banking rails (`UPI`, `IMPS`, `NEFT`, `RTGS`, `INR`).
-> 2. **Schema Incompatibility:** Production Detexa ([schema.py](../../backend/app/features/schema.py)) runs a fixed 58-feature vector; `ieee_cis_xgb_v1.0.0` expects `468` features dominated by proprietary Vesta `V*`/`C*`/`D*` columns that do not exist in Detexa's API/Flink pipeline.
+> 2. **Schema Incompatibility:** Production Detexa ([schema.py](../../backend/app/features/schema.py)) runs a fixed 58-feature vector; `ieee_cis_xgb_v1.0.0` expects `468` features dominated by proprietary Vesta `V*`/`C*`/`D*` columns that do not exist in Detexa's API or streaming worker.
 > 3. **Acceptance Gate:** `ieee_cis_xgb_v1.0.0` passed `3/6` criteria (`ROC-AUC = 0.9082`, `PR-AUC = 0.5493`, `Precision = 0.6124`) and failed `Recall >= 0.85` (`0.4781`), `FNR <= 0.15` (`0.5219`), and `F1 >= 0.65` (`0.5370`).
 
 ---
@@ -35,4 +35,4 @@
 
 1. **No Real Indian Banking / UPI Labeled Dataset:** Public Indian fraud datasets in the workspace (`indian_banking_transactions.csv`) are synthetic and non-informative (`ROC-AUC = 0.5266`).
 2. **Partner Bank / PSP Data Execution (DPDP Act 2023 + RBI Governance):** Requires signed DPA, salted `HMAC-SHA256` pseudonymized customer/beneficiary/device/IP keys, pre-authorization account balances, and matured chargeback labels with `label_confirmed_at` timestamps across >= 6 months.
-3. **Windowed Entity Counters:** Replace unbounded cumulative counts with fixed-horizon sliding windows (e.g., `7d`/`30d` in Redis/Flink) to eliminate cumulative horizon drift.
+3. **Windowed Entity Counters:** Replace unbounded cumulative counts with fixed-horizon sliding windows (e.g., `7d`/`30d` in Redis) to eliminate cumulative horizon drift.

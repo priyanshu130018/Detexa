@@ -7,13 +7,6 @@
     "ack_latency_ms": 189.54,
     "guarantee": "At-Least-Once (acks=all with idempotency keys)"
   },
-  "flink": {
-    "status": "PASS",
-    "slots_total": 4,
-    "slots_available": 4,
-    "jobs_running": 0,
-    "flink_version": "1.18.1"
-  },
   "redis": {
     "status": "PASS",
     "50_pipelined_writes_ms": 1.84,

@@ -6,13 +6,13 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.config import settings
-from app.graph import get_graph_service
 from app.core.redis import get_redis_client
 from app.graph import get_graph_service
 
+
 def audit_streaming_and_storage():
     print("=================================================================")
-    print("      STREAMING (KAFKA/FLINK), REDIS & NEO4J INTEGRATION AUDIT   ")
+    print("   KAFKA, PYTHON STREAM WORKER, REDIS AND ENTITY GRAPH AUDIT")
     print("=================================================================")
     results = {}
 
