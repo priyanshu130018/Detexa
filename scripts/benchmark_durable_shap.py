@@ -1,4 +1,4 @@
-"""Exercise independent consumers in a disposable local PostgreSQL schema."""
+"""Exercise independent consumers in an isolated CI PostgreSQL schema."""
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -37,8 +37,8 @@ def crash(schema):
 
 
 def run(frame, seconds=30, workers=6):
-    if engine.url.host != "127.0.0.1" or engine.dialect.name != "postgresql":
-        raise ValueError("Use an isolated local PostgreSQL database")
+    if engine.url.host != "ci-db" or engine.dialect.name != "postgresql":
+        raise ValueError("Use the disposable CI database")
     service = get_inference_service()
     matrix = service._preprocessor.transform(frame.drop(columns=["isFraud"])).astype("<f4")
     template = dict(feature_schema=schema_id(tuple(service._expected_feature_names)),

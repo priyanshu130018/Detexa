@@ -256,9 +256,9 @@ def open_monitor():
 
 async def main(rates=(500, 1000), seconds=60):
     url = os.environ["DATABASE_URL"]
-    if (urlparse(url).hostname != "postgres-local" or urlparse(os.environ["REDIS_URL"]).hostname != "redis"
+    if (urlparse(url).hostname != "ci-db" or urlparse(os.environ["REDIS_URL"]).hostname != "redis"
             or os.environ["KAFKA_BOOTSTRAP_SERVERS"] != "kafka:9092"):
-        raise SystemExit("Disposable Compose services required")
+        raise SystemExit("The isolated CI database and brokers are required")
     db = open_monitor()
     try:
         cache = redis.Redis.from_url(os.environ["REDIS_URL"])

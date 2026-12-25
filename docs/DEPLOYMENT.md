@@ -4,47 +4,49 @@ Run these commands from the project root with Docker Compose and Linux container
 
 ## Prepare the database
 
-Check the shell and project `.env` before starting. An existing `DATABASE_URL` overrides the
-local database and Alembic will migrate that target. For an isolated run, unset it and
-use an empty Compose environment file. Set a unique `SECRET_KEY` and a URL-safe
-`DETEXA_POSTGRES_PASSWORD` before initializing the database. Defaults are for local development.
-PostgreSQL initializes the password on first use of a fresh volume only.
+Copy `.env.example` to `.env` on first setup. Set a private `SECRET_KEY`.
+In Neon, select the project, branch, database and role. Copy the pooled URL to
+`DATABASE_URL` and the direct URL to `DATABASE_URL_UNPOOLED`. Keep the TLS
+options in both URLs. The API and both workers use the pooled address.
+Alembic uses the direct address and falls back to the application URL when
+the direct address is empty. Check shell overrides for both URLs before starting.
+
+Compose runs `alembic upgrade head` on the chosen Neon branch at startup.
+Use a fresh Compose project name when switching databases so pending Kafka events
+and cached Redis records belong to the correct database.
 
 ## Build and start Detexa
 
 ```sh
 docker compose config --quiet
-docker compose build --no-cache backend streaming-worker frontend
+docker compose build backend streaming-worker frontend
 docker compose up -d --wait --wait-timeout 200
 docker compose ps -a
 ```
 
 ## Check service health
 
-PostgreSQL 16 starts by default. The database migration uses the backend image.
+Neon hosts PostgreSQL outside Docker. The database migration uses the backend image.
 The setup jobs for logs, Kafka storage and database migrations should exit with code zero.
-Redis, PostgreSQL, Kafka, the API, the worker and Nginx should be healthy.
+Redis, Kafka, the API, the worker and Nginx should be healthy.
 The API waits for migrations. The worker probe checks recent Kafka partition
 assignment, Redis and the migrated database. One worker is expected per assigned partition.
 
 Open http://127.0.0.1:5173 and check http://127.0.0.1:8000/health/ready.
+Check the database revision on the direct connection with `docker compose run --rm --no-deps db-migrate alembic current`.
 Nginx forwards `/api/v1/` over the Compose network. Published ports bind to loopback.
 Override defaults with `DETEXA_WEB_PORT` (5173), `DETEXA_API_PORT` (8000),
-`DETEXA_POSTGRES_PORT` (5432), `DETEXA_REDIS_PORT` (6379) and
+`DETEXA_REDIS_PORT` (6379) and
 `DETEXA_KAFKA_HOST_PORT` (29092). Internal clients use `kafka:9092`.
 The images include their model files. Rebuild both Python images after model updates.
 
-## Check a sample payment flow
+## Verify the database and workers
 
-On a disposable stack only, this test writes one synthetic user and three transactions.
-
-```sh
-docker compose exec -T backend python - < scripts/docker_smoke.py
-```
-
-In PowerShell use `Get-Content -Raw scripts/docker_smoke.py | docker compose exec -T backend python -`.
-Inspect failures with `docker compose logs --tail 50 db-migrate backend streaming-worker`.
-Use `docker compose down` to stop the stack while keeping data volumes.
+The current revision should match `docker compose exec -T backend alembic heads`.
+Check `GET /api/v1/system/readiness` for database and Redis connectivity.
+Use `docker compose exec -T redis redis-cli ping` to check Redis directly.
+Use `docker compose down` to stop Detexa while retaining event and cache volumes.
+Neon stores payments independently of those volumes.
 
 ## Logs and automated checks
 
@@ -53,5 +55,5 @@ to follow the API in your terminal. For startup failures, check
 `docker compose logs logs-init db-migrate backend`.
 
 The [automated workflow](../.github/workflows/ci.yml) builds the website, API and worker,
-starts a disposable stack and checks payment processing and recovery.
+uses an isolated GitHub Actions PostgreSQL service named `ci-db` and checks payment processing and recovery.
 See the [streaming guide](reference/stream-pipeline.md) for worker diagnostics.

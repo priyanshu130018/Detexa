@@ -79,8 +79,8 @@ async def exercise(client, db, rate, seconds=60, concurrency=96):
 
 async def main():
     url = os.environ["DATABASE_URL"]
-    if urlparse(url).hostname != "postgres-local":
-        raise SystemExit("Requires disposable Compose database")
+    if urlparse(url).hostname != "ci-db":
+        raise SystemExit("Requires the isolated CI database (ci-db)")
     db = psycopg2.connect(url)
     db.autocommit = True
     try:

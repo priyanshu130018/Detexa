@@ -108,8 +108,8 @@ async def exercise(client, db, rate, seconds, ingest):
 
 async def main(seconds=60):
     url = os.environ["DATABASE_URL"]
-    if urlparse(url).hostname != "postgres-local" or os.environ["KAFKA_BOOTSTRAP_SERVERS"] != "kafka:9092":
-        raise SystemExit("Requires disposable Compose stack")
+    if urlparse(url).hostname != "ci-db" or os.environ["KAFKA_BOOTSTRAP_SERVERS"] != "kafka:9092":
+        raise SystemExit("Requires the isolated CI database (ci-db)")
     db = psycopg2.connect(url)
     db.autocommit = True
     try:

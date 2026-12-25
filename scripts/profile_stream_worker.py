@@ -7,10 +7,10 @@ from urllib.parse import urlparse
 
 
 def profile():
-    if (urlparse(os.environ["DATABASE_URL"]).hostname != "postgres-local"
+    if (urlparse(os.environ["DATABASE_URL"]).hostname != "ci-db"
             or urlparse(os.environ["REDIS_URL"]).hostname != "redis"
             or os.environ["KAFKA_BOOTSTRAP_SERVERS"] != "kafka:9092"):
-        raise SystemExit("Disposable Compose services required")
+        raise SystemExit("The isolated CI database and brokers are required")
     from app.ml.inference.shap_reuse import ExplanationCache
     from app.db.session import SessionLocal
     from app.db.shap import ShapJob

@@ -1,10 +1,10 @@
 # Five-minute streaming measurements
 
-Run on an isolated Compose project with no overrides pointing to shared services.
-The benchmark overlay enables PostgreSQL commit timestamps, uses a 256 MB
-shared memory allocation for PostgreSQL and provides Redis with 1 GB of memory
-and a no-eviction policy. Use a host that will remain awake until the drain
-and the consistency checks finish. The overlay is for testing only.
+These historical measurements used a dedicated PostgreSQL server with commit
+timestamps enabled and 256 MB of shared memory. For reproduction, use the
+isolated `ci-db` environment in the [CI workflow](../../.github/workflows/ci.yml)
+and enable commit timestamps on that test service. The benchmark overlay adjusts
+the web ports and Redis limits. The normal deployment stores data in Neon.
 
 ```sh
 export COMPOSE_PROJECT_NAME=detexa-profile

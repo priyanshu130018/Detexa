@@ -66,9 +66,10 @@ class Settings(BaseSettings):
 
     # ── 5. Database (PostgreSQL / Neon Cloud / SQLite) ────────────────────────
     database_url: str = Field(
-        default="postgresql://detexa_user:detexa_pass@localhost:5432/detexa_db",
-        description="SQLAlchemy database connection URI (supports standard Postgres, Neon, or SQLite)",
+        min_length=1,
+        description="Pooled Neon connection URL, or an isolated test database",
     )
+    database_url_unpooled: Optional[str] = Field(default=None, description="Direct Neon connection for Alembic migrations")
     db_pool_size: int = Field(default=10, description="SQLAlchemy connection pool base size")
     db_max_overflow: int = Field(default=20, description="Maximum overflow connections in pool")
     db_pool_pre_ping: bool = Field(default=True, description="Verify connection liveness before checkout")

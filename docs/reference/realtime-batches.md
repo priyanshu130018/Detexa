@@ -46,8 +46,8 @@ only buffers records in process and is unsuitable for durability tests.
 
 ## Reproduce
 
-Use a fresh, isolated Compose project with synthetic data and no external
-database or broker overrides. Run from the repository root using a POSIX shell.
+Use the disposable `ci-db` service from the [CI workflow](../../.github/workflows/ci.yml)
+with isolated Kafka and Redis instances. Run from the repository root using a POSIX shell.
 
 ```sh
 export COMPOSE_PROJECT_NAME=detexa-batch-test

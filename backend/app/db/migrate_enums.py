@@ -6,7 +6,7 @@ import os
 import psycopg2
 
 def migrate_enums():
-    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    conn = psycopg2.connect(os.getenv("DATABASE_URL_UNPOOLED") or os.environ["DATABASE_URL"])
     conn.autocommit = True
     cur = conn.cursor()
 

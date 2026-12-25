@@ -14,18 +14,22 @@ For a complete Docker setup, follow [Deployment](DEPLOYMENT.md).
 
 For a first setup, copy each missing file from its own folder's `.env.example`.
 Use a private `SECRET_KEY` for the backend. Check the database address before running migrations.
-The database account and password must match the database you chose.
+Set `DATABASE_URL` to the pooled Neon address and `DATABASE_URL_UNPOOLED` to
+the direct address for the same branch, role and database. Keep `sslmode=require`
+in both URLs. Use the same pair in the project and backend environment files.
 
-## 2. Start local services
+## 2. Start Redis and Kafka
 
-For local development with Docker providing PostgreSQL, Redis and Kafka, run:
+Run from the project root. Docker starts Redis and Kafka. Neon hosts PostgreSQL.
 
 ```sh
-docker compose up -d --wait postgres-local redis kafka
+docker compose up -d --wait redis kafka
 ```
 
-Use the published ports in `backend/.env`. The defaults are 5432 for PostgreSQL,
-6379 for Redis and 29092 for Kafka. Enable Kafka when you need to test streaming.
+Set `REDIS_ENABLED=true` and `KAFKA_ENABLED=true` in `backend/.env`.
+Use the host ports configured in the root `.env`. Redis defaults to 6379 and
+Kafka defaults to 29092. For this machine, check `DETEXA_REDIS_PORT` and
+`DETEXA_KAFKA_HOST_PORT` before starting Python directly.
 
 ## 3. Run the backend
 

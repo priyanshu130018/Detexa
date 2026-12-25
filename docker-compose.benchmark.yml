@@ -9,9 +9,5 @@ services:
     ports: !reset []
   kafka:
     ports: !reset []
-  postgres-local:
-    shm_size: 256mb
-    command: postgres -c track_commit_timestamp=on -c max_wal_size=2GB
-    ports: !reset []
   frontend:
     ports: !override ["127.0.0.1:25178:80"]

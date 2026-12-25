@@ -48,10 +48,10 @@ def run_child(tag, stage):
 
 
 def main():
-    if (urlparse(os.environ["DATABASE_URL"]).hostname != "postgres-local"
+    if (urlparse(os.environ["DATABASE_URL"]).hostname != "ci-db"
             or urlparse(os.environ["REDIS_URL"]).hostname != "redis"
             or os.environ["KAFKA_BOOTSTRAP_SERVERS"] != BROKER):
-        raise SystemExit("Requires local Compose services")
+        raise SystemExit("Requires the isolated CI database (ci-db)")
     from app.feature_store.keys import FeatureKeyBuilder
     tag = "recovery-" + secrets.token_hex(6)
     producer = KafkaProducer(bootstrap_servers=BROKER, api_version=(3, 7, 0), acks="all")

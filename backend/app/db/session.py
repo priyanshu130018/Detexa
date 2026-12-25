@@ -2,7 +2,7 @@
 app/db/session.py
 ─────────────────────────────────────────────────────────────────────────────
 SQLAlchemy database engine and session factory with centralized configuration.
-Supports PostgreSQL (local or cloud Neon with SSL), SQLite, etc.
+Uses Neon PostgreSQL for the application and SQLite for isolated tests.
 """
 
 from sqlalchemy import create_engine

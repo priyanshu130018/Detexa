@@ -14,10 +14,10 @@ from app.feature_store.keys import FeatureKeyBuilder
 def main():
     database = os.environ["DATABASE_URL"]
     cache = os.environ["REDIS_URL"]
-    if (urlparse(database).hostname != "postgres-local" or
+    if (urlparse(database).hostname != "ci-db" or
             urlparse(cache).hostname != "redis" or
             os.environ["KAFKA_BOOTSTRAP_SERVERS"] != "kafka:9092"):
-        raise SystemExit("This smoke test requires local Compose services.")
+        raise SystemExit("Requires the isolated CI database (ci-db)")
 
     tag = secrets.token_hex(8)
     with httpx.Client(base_url="http://frontend/api/v1/", timeout=20, trust_env=False) as client:

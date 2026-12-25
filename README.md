@@ -41,7 +41,7 @@ Detexa is an enterprise-grade, real-time fraud detection and risk scoring platfo
            ▼                          ▼                             ▼
   ┌──────────────────┐       ┌─────────────────┐       ┌──────────────────────────┐
   │   PostgreSQL     │ <───> │ Entity Link     │ <───> │ ML Inference & Decision  │
-  │  (Neon / Local)  │       │ Graph (Redis+PG)│       │ (XGBoost+TreeSHAP+IF)    │
+  │  (Neon Cloud)    │       │ Graph (Redis+PG)│       │ (XGBoost+TreeSHAP+IF)    │
   └──────────────────┘       └─────────────────┘       └──────────────────────────┘
 ```
 
@@ -165,7 +165,8 @@ for Redis unless you changed the published ports.
 | Variable | Default / Example Value | Description |
 | :--- | :--- | :--- |
 | `APP_ENV` | `production` | Application environment (`development` / `production`). |
-| `DATABASE_URL` | `postgresql://detexa_user:detexa_pass@postgres-local:5432/detexa_db` | PostgreSQL / Neon connection string. |
+| `DATABASE_URL` | Required | Pooled Neon URL with TLS for the API and workers. |
+| `DATABASE_URL_UNPOOLED` | Direct Neon URL | Alembic migrations on the same database and branch. |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis feature store, entity sets & pub/sub URL. |
 | `KAFKA_BOOTSTRAP_SERVERS` | `kafka:9092` | Apache Kafka broker address. |
 | `KAFKA_CONSUMER_GROUP` | `detexa-stream-worker-group` | Consumer group ID for the Kafka + Redis stream worker. |
@@ -178,7 +179,7 @@ for Redis unless you changed the published ports.
 
 ## 🚀 Quick Start with Docker
 
-Compose starts PostgreSQL by default. Leave DATABASE_URL unset for local use and set a private SECRET_KEY.
+Set `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for the same Neon branch in the root `.env` and choose a private `SECRET_KEY`. Compose runs the migrations before starting the API. Redis and Kafka run in Docker. See the [deployment guide](docs/DEPLOYMENT.md).
 
 ```bash
 docker compose up --build -d --wait
@@ -195,7 +196,7 @@ docker compose up --build -d --wait
 | **Apache Kafka** | `kafka` | `kafka:9092` / `localhost:29092` | Distributed event broker (KRaft mode) |
 | **Redis** | `redis` | `localhost:6379` | Feature store, sliding windows, entity sets & pub/sub |
 | **DB Migration** | `db-migrate` | One-shot | Automated Alembic migration runner (`alembic upgrade head`) |
-| **Local PostgreSQL** | `postgres-local` | `localhost:5432` | Local PostgreSQL |
+| **Neon PostgreSQL** | External | TLS | Persistent application data |
 
 Check status of all running containers:
 ```bash

@@ -60,7 +60,7 @@ time. Avoid per-payment polling of this endpoint as it scans retained rows.
 
 ## Authenticated HTTP benchmark
 
-On a disposable Compose stack with four shap-worker replicas, run
+On the isolated CI stack with the `ci-db` service and four shap-worker replicas, run
 `docker compose exec -T backend python - < scripts/benchmark_shap_http.py`
 from a shell supporting stdin redirection. The client registers one user
 per rate and sends UPI requests to the deferred realtime API. Each window
@@ -83,9 +83,11 @@ The shared host and bounded load generator limit capacity conclusions.
 
 ## Load and crash benchmark
 
-From backend, set DATABASE_URL to a disposable PostgreSQL instance on
-127.0.0.1, set OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1, then run
-`python ../scripts/benchmark_durable_shap.py <IEEE-CIS-data-directory>`.
+Use an isolated runner with the disposable `ci-db` service and a copy of
+the IEEE-CIS inputs. In the backend container, set `OMP_NUM_THREADS=1`
+and `OPENBLAS_NUM_THREADS=1`. Run `python - /data/ieee-cis` with
+`scripts/benchmark_durable_shap.py` on standard input and the inputs mounted at
+`/data/ieee-cis`.
 The harness creates and drops its own schema, forces a process to exit
 after claiming eight jobs with a two-second test lease, and verifies the
 recovered results. It then submits preprocessed holdout rows in 50 ms
@@ -115,7 +117,7 @@ outstanding respectively. Effective rates of 249.9 and 272.4 jobs/s were
 below the previous 291.0 and 347.1 measurements on a different run.
 
 To isolate database cost, alternate the previous and current finish
-functions on the same local PostgreSQL instance. Preclaim 1,024 API jobs
+functions on the same disposable benchmark instance. Preclaim 1,024 API jobs
 per pass with a 1,716-byte snapshot each. Time only completion transactions
 with five precomputed drivers and verify each stored result afterwards.
 Two passes per implementation gave these ranges in results per second.

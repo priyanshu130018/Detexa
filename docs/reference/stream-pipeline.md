@@ -3,7 +3,7 @@
 ## Deployment
 
 Apply Alembic migration `0005_stream_delivery` before starting the new workers.
-The supplied Compose configuration uses PostgreSQL, Redis, kafka-python,
+The supplied Compose configuration uses Neon PostgreSQL, Redis, kafka-python,
 native XGBoost and asynchronous SHAP. With these settings each worker polls up
 to 128 records and processes each partition in order. The single-record path
 remains available for SQLite, offline development and inline explanations.
@@ -46,10 +46,10 @@ Monitor lag with the Kafka consumer group tool, track the row count in
 pending rows require checking the broker, database and Redis, then replaying
 the uncommitted input. Do not advance the offsets manually during recovery.
 
-## Reproduce on a fresh disposable stack
+## Reproduce on an isolated CI runner
 
-The scripts insert synthetic data and require local Compose service names.
-Use a new isolated project with no external database or broker overrides.
+The scripts insert synthetic data and require the isolated GitHub Actions database
+(`ci-db`). Use the [CI workflow](../../.github/workflows/ci.yml) for the test network.
 Run from the repository root using a POSIX shell.
 
 ```sh
